@@ -210,14 +210,14 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
     },
-    /** Blue Candy */
-    candy0: {
-        exchange: true,
-    },
-    /** Pink Candy */
-    candy1: {
-        exchange: true,
-    },
+    // /** Blue Candy */
+    // candy0: {
+    //     exchange: true,
+    // },
+    // /** Pink Candy */
+    // candy1: {
+    //     exchange: true,
+    // },
     candycane: {
         exchange: true,
     },
