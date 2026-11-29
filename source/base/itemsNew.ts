@@ -179,9 +179,17 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buyPrice: "ponty",
         craft: true,
     },
+    blackcatbell: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     blade: {
         sellExcess: 5,
         upgradeUntilLevel: 0,
+    },
+    blightcap: {
+        buy: true,
+        buyPrice: "ponty",
     },
     bow: {
         sellExcess: 5,
@@ -193,6 +201,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     cake: {
         craft: true,
         ...SELL_TO_NPC,
+    },
+    candleboots: {
+        buy: true,
+        buyPrice: "ponty",
     },
     candleward: {
         buy: true,
@@ -212,10 +224,22 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     candypop: {
         exchange: true,
     },
+    canopener: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     carrotsword: {
         craft: true,
         sell: true, // We get way too many during christmas
         sellPrice: "npc",
+    },
+    cave_amber: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    cave_loaded_die: {
+        buy: true,
+        buyPrice: "ponty",
     },
     cclaw: {
         ...SELL_TO_NPC,
@@ -230,6 +254,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     charmer: {
         craft: true,
         upgradeUntilLevel: 1,
+    },
+    cipherdraught: {
+        buy: true,
+        buyPrice: "ponty",
     },
     claw: {
         sellExcess: 5,
@@ -269,7 +297,15 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: 41568000,
     },
+    covemantle: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     cring: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    crookedkey: {
         buy: true,
         buyPrice: "ponty",
     },
@@ -349,6 +385,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     elixirvit2: {
         craft: true,
     },
+    embercoal: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     emptyheart: {
         buy: true,
         buyPrice: "ponty",
@@ -395,6 +435,14 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     // frostbow: {
     //     craft: true,
     // },
+    frostfang: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    frostscale: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     // froststaff: {
     //     craft: true,
     // },
@@ -433,20 +481,40 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     glolipop: {
         ...SELL_TO_NPC,
     },
+    gloomfeather: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     gloves: {
         ...SELL_TO_NPC,
     },
     gloves1: {
         ...SELL_TO_NPC,
     },
+    gnomecap: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     goldbooster: {
         hold: true,
+    },
+    goldenpowerglove: {
+        buy: true,
+        buyPrice: "ponty",
     },
     gphelmet: {
         ...SELL_TO_NPC,
     },
+    graveglass: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     greenenvelope: {
         exchange: true,
+    },
+    groundingstrap: {
+        buy: true,
+        buyPrice: "ponty",
     },
     guestbook: {
         buy: true,
@@ -460,14 +528,30 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     harmor: {
         ...SELL_TO_NPC,
     },
+    harpyecho: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     hboots: {
         ...SELL_TO_NPC,
+    },
+    heartwood: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    heartwoodlocket: {
+        buy: true,
+        buyPrice: "ponty",
     },
     helmet: {
         ...SELL_TO_NPC,
     },
     helmet1: {
         ...SELL_TO_NPC,
+    },
+    hexweavegloves: {
+        buy: true,
+        buyPrice: "ponty",
     },
     hgloves: {
         ...SELL_TO_NPC,
@@ -493,6 +577,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         // sell: true,
         sellPrice: 10_000_000,
         upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
+    },
+    horsemanpumpkin: {
+        buy: true,
+        buyPrice: "ponty",
     },
     hotchocolate: {
         sellExcess: 9999 * 3,
@@ -536,7 +624,19 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
     },
+    knifebelt: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    koboldbelt: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     lantern: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    laughingbook: {
         buy: true,
         buyPrice: "ponty",
     },
@@ -575,6 +675,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: 50_000_000,
     },
+    mimicgrin: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     // mistletoe: {
     //     exchange: true,
     // },
@@ -582,6 +686,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     //     sell: true,
     //     sellPrice: 350_000,
     // },
+    moonshardearring: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     mpot0: {
         // sell: true,
         // sellPrice: "npc"
@@ -600,6 +708,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buyPrice: "ponty",
         upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
     },
+    mummyhex: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     mushroomstaff: {
         ...SELL_TO_NPC,
     },
@@ -607,6 +719,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
         exchange: true,
+    },
+    nightmarketsash: {
+        buy: true,
+        buyPrice: "ponty",
     },
     northstar: {
         buy: true,
@@ -646,11 +762,19 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
     },
+    orboftemporal: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     ornament: {
         exchange: true,
     },
     ornamentstaff: {
         upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
+    },
+    paleclaw: {
+        buy: true,
+        buyPrice: "ponty",
     },
     pants: {
         ...SELL_TO_NPC,
@@ -664,6 +788,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     },
     partyhat: {
         ...SELL_TO_NPC,
+    },
+    patchbuckler: {
+        buy: true,
+        buyPrice: "ponty",
     },
     phelmet: {
         ...SELL_TO_NPC,
@@ -729,6 +857,14 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     sanguine: {
         buy: true,
         buyPrice: 500_000_000,
+    },
+    scorpionseal: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    scribeorb: {
+        buy: true,
+        buyPrice: "ponty",
     },
     scroll0: {
         hold: ["merchant"],
@@ -841,6 +977,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     stinger: {
         ...SELL_TO_NPC,
     },
+    stonegaze: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     stormquiver: {
         buy: true,
         buyPrice: "ponty",
@@ -951,6 +1091,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
     },
+    verdantspore: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     vhammer: {
         buy: true,
         buyPrice: "ponty",
@@ -968,6 +1112,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         upgradeUntilLevel: 2,
         sellExcess: 10,
     },
+    voidthread: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     vorb: {
         buy: true,
         buyPrice: 250_000_000,
@@ -983,6 +1131,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
     },
+    watchersearring: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     wattire: {
         ...SELL_TO_NPC,
     },
@@ -991,6 +1143,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buyPrice: 500_000_000,
     },
     wbook1: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    wbookhs: {
         buy: true,
         buyPrice: "ponty",
     },
@@ -1008,6 +1164,14 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     },
     wingedboots: {
         craft: true,
+    },
+    witchlightmantle: {
+        buy: true,
+        buyPrice: "ponty",
+    },
+    witchparcel: {
+        buy: true,
+        buyPrice: "ponty",
     },
     worldrootcrook: {
         buy: true,
@@ -1271,12 +1435,11 @@ export async function adjustItemConfig(itemConfig: ItemConfig) {
             gItem.type === "token" || // Buy all tokens
             gItem.type === "bank_key" ||
             gItem.type === "dungeon_key" || // Buy all keys
-            gItem.tier >= 4 || // Buy all super high tier items
+            (gItem.tier ?? 0) >= 4 || // Buy all super high tier items
             gItem.name.includes("Darkforge") // Buy all darkforge items
         ) {
-            // TODO: Temporary stop buying things we have no money
-            // config.buy = true
-            // config.buyPrice = "ponty"
+            config.buy = true
+            config.buyPrice = "ponty"
         }
 
         if (Object.keys(config).length === 0) {
