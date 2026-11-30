@@ -176,7 +176,7 @@ const getHolidaySpiritStrategy = new GetHolidaySpiritStrategy()
 const finishMonsterHuntStrategy = new FinishMonsterHuntStrategy()
 const getMonsterHuntStrategy = new GetMonsterHuntStrategy()
 // Party
-const partyAcceptStrategy = new AcceptPartyRequestStrategy({ allowList: PARTY_ALLOWLIST })
+const partyAcceptStrategy = new AcceptPartyRequestStrategy() // NOTE: To only allow party members, { allowList: PARTY_ALLOWLIST }
 const partyRequestStrategy = new RequestPartyStrategy(PARTY_LEADER)
 // Mage
 const magiportStrategy = new MagiportOthersSmartMovingToUsStrategy(ALL_CONTEXTS)
@@ -796,10 +796,7 @@ const serverHopLogic = async () => {
                     const staggerPromise = new Promise<void>((resolve) => {
                         staggerTimer = setTimeout(resolve, 2000)
                     })
-                    await Promise.race([
-                        hopPromise.finally(() => clearTimeout(staggerTimer)),
-                        staggerPromise,
-                    ])
+                    await Promise.race([hopPromise.finally(() => clearTimeout(staggerTimer)), staggerPromise])
                 }
             } finally {
                 for (const context of contextsNeedingHop) {
