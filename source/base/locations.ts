@@ -65,6 +65,7 @@ export const miningSpot: IPositionWithMap = { map: "tunnel", x: -275, y: -15 }
 // Winterland
 export const winterlandArcticBees: IPositionWithMap = { map: "winterland", x: 1082, y: -873 }
 export const winterlandBoars: IPositionWithMap = { map: "winterland", x: 19.5, y: -1109 }
+export const winterlandRudolph: IPositionWithMap = { map: "winterland", x: 1175, y: -1562 }
 export const winterlandXmageEntrance: IPositionWithMap = { map: "winterland", x: 1060, y: -2000 }
 
 // Winter Cave

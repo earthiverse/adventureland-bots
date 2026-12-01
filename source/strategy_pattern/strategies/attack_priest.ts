@@ -1,9 +1,7 @@
-import AL, { Entity, MonsterName, PingCompensatedCharacter, Player, Priest } from "alclient"
+import AL, { Entity, PingCompensatedCharacter, Player, Priest } from "alclient"
 import FastPriorityQueue from "fastpriorityqueue"
-import { BaseAttackStrategy, BaseAttackStrategyOptions, EnsureEquipped } from "./attack.js"
+import { BaseAttackStrategy, BaseAttackStrategyOptions, SwitchEquipmentOptions } from "./attack.js"
 import { suppress_errors } from "../logging.js"
-import { checkOnlyEveryMS } from "../../base/general.js"
-import { GenerateEnsureEquipped, generateEnsureEquipped } from "../setups/equipment.js"
 
 export type PriestAttackStrategyOptions = BaseAttackStrategyOptions & {
     disableAbsorb?: true
@@ -216,8 +214,8 @@ export class PriestAttackStrategy extends BaseAttackStrategy<Priest> {
 }
 
 export type PriestAttackWithLuckStrategyOptions = PriestAttackStrategyOptions & {
-    /** For the given monster name, if less than hp, switch to attributes */
-    switchConfig: [MonsterName, hp: number, generate: GenerateEnsureEquipped][]
+    /** For the given monster name, switch to attributes when crossing the HP threshold */
+    switchConfig: SwitchEquipmentOptions[]
 }
 
 /**
@@ -225,34 +223,8 @@ export type PriestAttackWithLuckStrategyOptions = PriestAttackStrategyOptions & 
  */
 export class PriestAttackWithAttributesStrategy extends PriestAttackStrategy {
     declare public options: PriestAttackWithLuckStrategyOptions
-    public originalEnsureEquipped = new Map<string, EnsureEquipped>()
 
     public constructor(options?: PriestAttackWithLuckStrategyOptions) {
         super(options)
-    }
-
-    public onApply(bot: Priest): void {
-        super.onApply(bot)
-        this.originalEnsureEquipped.set(bot.id, this.options.ensureEquipped)
-    }
-
-    protected ensureEquipped(bot: Priest): Promise<void> {
-        if (checkOnlyEveryMS(`equip_${bot.id}`, 2_000)) {
-            let switched = false
-            for (const [type, hpLessThan, generate] of this.options.switchConfig) {
-                const monster = bot.getEntity({ type, hpLessThan })
-                if (!monster) continue // No monster, or not low enough HP
-
-                // Equip with our attributes
-                this.botEnsureEquipped.set(bot.id, generateEnsureEquipped(bot, generate))
-                switched = true
-                break
-            }
-
-            // Use our original equipment
-            if (!switched) this.botEnsureEquipped.set(bot.id, this.originalEnsureEquipped.get(bot.id))
-        }
-
-        return super.ensureEquipped(bot)
     }
 }

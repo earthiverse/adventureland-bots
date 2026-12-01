@@ -75,13 +75,13 @@ export function constructDragoldSetup(contexts: Strategist<PingCompensatedCharac
             },
             typeList: types,
             switchConfig: [
-                [
-                    "dragold",
-                    500_000,
-                    {
+                {
+                    generate: {
                         attributes: ["luck"],
                     },
-                ],
+                    hpLessThan: 500_000,
+                    type: "dragold",
+                },
             ],
         }),
         move: moveStrategy,
@@ -100,13 +100,13 @@ export function constructDragoldSetup(contexts: Strategist<PingCompensatedCharac
             },
             typeList: types,
             switchConfig: [
-                [
-                    "dragold",
-                    500_000,
-                    {
+                {
+                    generate: {
                         attributes: ["luck"],
                     },
-                ],
+                    hpLessThan: 500_000,
+                    type: "dragold",
+                },
             ],
         }),
         move: moveStrategy,
@@ -126,17 +126,17 @@ export function constructDragoldSetup(contexts: Strategist<PingCompensatedCharac
             },
             typeList: types,
             switchConfig: [
-                [
-                    "dragold",
-                    500_000,
-                    {
+                {
+                    generate: {
                         attributes: ["luck"],
                         prefer: {
                             mainhand: { name: "vhammer", filters: RETURN_HIGHEST },
                             offhand: { name: "mshield", filters: RETURN_HIGHEST },
                         },
                     },
-                ],
+                    hpLessThan: 500_000,
+                    type: "dragold",
+                },
             ],
         }),
         move: moveStrategy,

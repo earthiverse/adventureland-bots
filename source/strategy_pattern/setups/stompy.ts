@@ -76,17 +76,17 @@ export function constructStompySetup(contexts: Strategist<PingCompensatedCharact
                             },
                             typeList,
                             switchConfig: [
-                                [
-                                    "stompy",
-                                    200_000,
-                                    {
+                                {
+                                    generate: {
                                         attributes: ["luck"],
                                         prefer: {
                                             mainhand: { name: "vhammer", filters: RETURN_HIGHEST },
                                             offhand: { name: "mshield", filters: RETURN_HIGHEST },
                                         },
                                     },
-                                ],
+                                    hpLessThan: 200_000,
+                                    type: "stompy",
+                                },
                             ],
                         }),
                         move: warriorMoveStrategy,

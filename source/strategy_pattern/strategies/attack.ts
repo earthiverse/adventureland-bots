@@ -15,7 +15,7 @@ import AL, {
     Warrior,
 } from "alclient"
 import FastPriorityQueue from "fastpriorityqueue"
-import { sleep } from "../../base/general.js"
+import { checkOnlyEveryMS, sleep } from "../../base/general.js"
 import { sortPriority } from "../../base/sort.js"
 import { Loop, LoopName, Strategist, Strategy, filterContexts } from "../context.js"
 import { suppress_errors } from "../logging.js"
@@ -30,6 +30,17 @@ export type EnsureEquippedSlot = {
 }
 export type EnsureEquipped = {
     [T in SlotType]?: EnsureEquippedSlot
+}
+
+export type SwitchEquipmentOptions = {
+    type: MonsterName
+    /** Switch when HP is below this value */
+    hpLessThan?: number
+    /** Switch when HP is above this value (for example, Rudolph rescue) */
+    hpGreaterThan?: number
+    /** Fall back to bot.S[type] when the monster is not currently visible (for example, Grinch portal) */
+    checkServerInfo?: boolean
+    generate: GenerateEnsureEquipped
 }
 
 export type BaseAttackStrategyOptions = GetEntitiesFilters & {
@@ -50,6 +61,8 @@ export type BaseAttackStrategyOptions = GetEntitiesFilters & {
     /** If set, we will generate a loadout */
     generateEnsureEquipped?: GenerateEnsureEquipped
     maximumTargets?: number
+    /** Switch to alternate generated equipment when matching monsters cross an HP threshold */
+    switchConfig?: SwitchEquipmentOptions[]
 }
 
 export const KILL_STEAL_AVOID_MONSTERS: MonsterName[] = [
@@ -99,14 +112,47 @@ export const AGGROED_MONSTERS = new TTLCache<string, true>({
     ttl: 2000,
 })
 
+export function findMatchingSwitchConfig(
+    bot: Pick<Character, "S" | "getEntity">,
+    switchConfig?: SwitchEquipmentOptions[],
+): { generate: GenerateEnsureEquipped; index: number } | undefined {
+    if (!switchConfig?.length) return undefined
+
+    for (let i = 0; i < switchConfig.length; i++) {
+        const { checkServerInfo, generate, hpGreaterThan, hpLessThan, type } = switchConfig[i]
+        const visible = bot.getEntity({ type })
+        if (visible) {
+            const matched = bot.getEntity({
+                type,
+                ...(hpGreaterThan !== undefined ? { hpGreaterThan } : {}),
+                ...(hpLessThan !== undefined ? { hpLessThan } : {}),
+            })
+            if (matched) return { generate, index: i }
+            // Trust the live visible entity over potentially stale bot.S data
+            continue
+        }
+
+        if (!checkServerInfo) continue
+        const sInfo = bot.S?.[type]
+        if (!sInfo || !("live" in sInfo) || !sInfo.live) continue
+        if (hpLessThan !== undefined && (typeof sInfo.hp !== "number" || sInfo.hp >= hpLessThan)) continue
+        if (hpGreaterThan !== undefined && (typeof sInfo.hp !== "number" || sInfo.hp <= hpGreaterThan)) continue
+        return { generate, index: i }
+    }
+
+    return undefined
+}
+
 export class BaseAttackStrategy<Type extends Character> implements Strategy<Type> {
     public loops = new Map<LoopName, Loop<Type>>()
+    public originalEnsureEquipped = new Map<string, EnsureEquipped>()
 
     protected greedyOnEntities: (data: EntitiesData) => unknown
     protected stealOnAction: (data: ActionData) => unknown
 
     protected botSort = new Map<string, (a: Entity, b: Entity) => boolean>()
     protected botEnsureEquipped = new Map<string, EnsureEquipped>()
+    protected activeSwitchIndex = new Map<string, number>()
 
     protected options: BaseAttackStrategyOptions
 
@@ -140,6 +186,8 @@ export class BaseAttackStrategy<Type extends Character> implements Strategy<Type
         if (this.options.generateEnsureEquipped)
             this.options.ensureEquipped = generateEnsureEquipped(bot, this.options.generateEnsureEquipped)
         this.botEnsureEquipped.set(bot.id, this.options.ensureEquipped)
+        this.originalEnsureEquipped.set(bot.id, this.options.ensureEquipped)
+        this.activeSwitchIndex.set(bot.id, -1)
 
         this.botSort.set(bot.id, sortPriority(bot, this.options.typeList))
 
@@ -261,6 +309,12 @@ export class BaseAttackStrategy<Type extends Character> implements Strategy<Type
     public onRemove(bot: Type) {
         if (this.greedyOnEntities) bot.socket.removeListener("entities", this.greedyOnEntities)
         if (this.stealOnAction) bot.socket.removeListener("action", this.stealOnAction)
+        this.originalEnsureEquipped.delete(bot.id)
+        this.activeSwitchIndex.delete(bot.id)
+    }
+
+    protected isEquipmentSwitched(bot: Type): boolean {
+        return findMatchingSwitchConfig(bot, this.options.switchConfig) !== undefined
     }
 
     protected async attack(bot: Type) {
@@ -408,6 +462,19 @@ export class BaseAttackStrategy<Type extends Character> implements Strategy<Type
     }
 
     protected async ensureEquipped(bot: Type) {
+        if (this.options.switchConfig?.length) {
+            const match = findMatchingSwitchConfig(bot, this.options.switchConfig)
+            const nextIndex = match?.index ?? -1
+            const prevIndex = this.activeSwitchIndex.get(bot.id) ?? -1
+            if (nextIndex !== prevIndex || checkOnlyEveryMS(`equip_${bot.id}`, 2_000)) {
+                this.activeSwitchIndex.set(bot.id, nextIndex)
+                this.botEnsureEquipped.set(
+                    bot.id,
+                    match ? generateEnsureEquipped(bot, match.generate) : this.originalEnsureEquipped.get(bot.id),
+                )
+            }
+        }
+
         const ensureEquipped = this.botEnsureEquipped.get(bot.id)
         if (!ensureEquipped) return
 

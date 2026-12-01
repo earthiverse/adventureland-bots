@@ -30,13 +30,13 @@ export function constructPinkGooSetup(contexts: Strategist<PingCompensatedCharac
                             },
                             typeList: [...typeList, ...IDLE_ATTACK_MONSTERS],
                             switchConfig: [
-                                [
-                                    "pinkgoo",
-                                    5,
-                                    {
+                                {
+                                    generate: {
                                         attributes: ["luck"],
                                     },
-                                ],
+                                    hpLessThan: 5,
+                                    type: "pinkgoo",
+                                },
                             ],
                         }),
                         move: pinkgooMoveStrategy,
@@ -69,13 +69,13 @@ export function constructPinkGooSetup(contexts: Strategist<PingCompensatedCharac
                             },
                             typeList: [...typeList, ...IDLE_ATTACK_MONSTERS],
                             switchConfig: [
-                                [
-                                    "pinkgoo",
-                                    5,
-                                    {
+                                {
+                                    generate: {
                                         attributes: ["luck"],
                                     },
-                                ],
+                                    hpLessThan: 5,
+                                    type: "pinkgoo",
+                                },
                             ],
                         }),
                         move: pinkgooMoveStrategy,
@@ -125,17 +125,17 @@ export function constructPinkGooSetup(contexts: Strategist<PingCompensatedCharac
                             },
                             typeList: [...typeList, ...IDLE_ATTACK_MONSTERS],
                             switchConfig: [
-                                [
-                                    "pinkgoo",
-                                    5,
-                                    {
+                                {
+                                    generate: {
                                         attributes: ["luck"],
                                         prefer: {
                                             mainhand: { name: "fireblade", filters: RETURN_HIGHEST },
                                             offhand: { name: "mshield", filters: RETURN_HIGHEST },
                                         },
                                     },
-                                ],
+                                    hpLessThan: 5,
+                                    type: "pinkgoo",
+                                },
                             ],
                         }),
                         move: pinkgooMoveStrategy,

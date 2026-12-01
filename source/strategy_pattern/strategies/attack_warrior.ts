@@ -1,13 +1,13 @@
-import AL, { ItemData, MonsterName, SlotType, Tools, Warrior } from "alclient"
-import { checkOnlyEveryMS, sleep } from "../../base/general.js"
+import AL, { ItemData, SlotType, Tools, Warrior } from "alclient"
+import { sleep } from "../../base/general.js"
 import { suppress_errors } from "../logging.js"
-import { GenerateEnsureEquipped, generateEnsureEquipped, RETURN_HIGHEST } from "../setups/equipment.js"
+import { RETURN_HIGHEST } from "../setups/equipment.js"
 import {
     AGGROED_MONSTERS,
     BaseAttackStrategy,
     BaseAttackStrategyOptions,
-    EnsureEquipped,
     IDLE_ATTACK_MONSTERS,
+    SwitchEquipmentOptions,
 } from "./attack.js"
 
 export type WarriorAttackStrategyOptions = BaseAttackStrategyOptions & {
@@ -153,7 +153,15 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
             !(bot.isEquipped("bataxe") || bot.isEquipped("scythe") || bot.hasItem(["bataxe", "scythe"]))
         )
             return // We don't have a cleave item
-        if (((bot.nextSkill.get("attack")?.getTime() ?? 0) - Date.now()) < 360) return // Don't cleave if attack is almost (or is) ready (360 is the equip penalty in ms)
+        if ((bot.nextSkill.get("attack")?.getTime() ?? 0) - Date.now() < 360) return // Don't cleave if attack is almost (or is) ready (360 is the equip penalty in ms)
+        if (
+            this.options.enableEquipForCleave &&
+            this.isEquipmentSwitched(bot) &&
+            !bot.isEquipped(["bataxe", "scythe"])
+        ) {
+            // Keep switched gear such as a luck offhand equipped instead of swapping to a cleave weapon
+            return
+        }
 
         if (bot.isPVP()) {
             const nearby = bot.getPlayers({
@@ -253,14 +261,11 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
 
         if (this.options.enableEquipForCleave) {
             // Re-equip items
+            const ensureEquipped = this.botEnsureEquipped.get(bot.id) ?? this.options.ensureEquipped
             const equipBatch: { num: number; slot: SlotType }[] = []
 
-            if (this.options.ensureEquipped.mainhand && !this.options.ensureEquipped.mainhand.unequip) {
-                const num = bot.locateItem(
-                    this.options.ensureEquipped.mainhand.name,
-                    bot.items,
-                    this.options.ensureEquipped.mainhand.filters,
-                )
+            if (ensureEquipped?.mainhand && !ensureEquipped.mainhand.unequip) {
+                const num = bot.locateItem(ensureEquipped.mainhand.name, bot.items, ensureEquipped.mainhand.filters)
                 if (num !== undefined) equipBatch.push({ num, slot: "mainhand" })
             } else if (mainhand) {
                 const num = bot.locateItem(mainhand.name, bot.items, {
@@ -273,12 +278,8 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
                 await bot.unequip("mainhand")
             }
 
-            if (this.options.ensureEquipped.offhand && !this.options.ensureEquipped.offhand.unequip) {
-                const num = bot.locateItem(
-                    this.options.ensureEquipped.offhand.name,
-                    bot.items,
-                    this.options.ensureEquipped.offhand.filters,
-                )
+            if (ensureEquipped?.offhand && !ensureEquipped.offhand.unequip) {
+                const num = bot.locateItem(ensureEquipped.offhand.name, bot.items, ensureEquipped.offhand.filters)
                 if (num !== undefined) equipBatch.push({ num, slot: "offhand" })
             } else if (offhand) {
                 const num = bot.locateItem(offhand.name, bot.items, {
@@ -305,6 +306,14 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
             )
                 return
         } else if (!bot.canUse("stomp")) return
+        if (
+            this.options.enableEquipForStomp &&
+            this.isEquipmentSwitched(bot) &&
+            !bot.isEquipped(["basher", "wbasher"])
+        ) {
+            // Keep switched gear such as a luck offhand equipped instead of swapping to a stomp weapon
+            return
+        }
 
         if (bot.isPVP()) {
             const nearby = bot.getPlayers({
@@ -342,14 +351,11 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
 
         if (this.options.enableEquipForStomp) {
             // Re-equip items
+            const ensureEquipped = this.botEnsureEquipped.get(bot.id) ?? this.options.ensureEquipped
             const equipBatch: { num: number; slot: SlotType }[] = []
 
-            if (this.options.ensureEquipped.mainhand && !this.options.ensureEquipped.mainhand.unequip) {
-                const num = bot.locateItem(
-                    this.options.ensureEquipped.mainhand.name,
-                    bot.items,
-                    this.options.ensureEquipped.mainhand.filters,
-                )
+            if (ensureEquipped?.mainhand && !ensureEquipped.mainhand.unequip) {
+                const num = bot.locateItem(ensureEquipped.mainhand.name, bot.items, ensureEquipped.mainhand.filters)
                 if (num !== undefined) equipBatch.push({ num, slot: "mainhand" })
             } else if (mainhand) {
                 const num = bot.locateItem(mainhand.name, bot.items, {
@@ -362,12 +368,8 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
                 await bot.unequip("mainhand")
             }
 
-            if (this.options.ensureEquipped.offhand && !this.options.ensureEquipped.offhand.unequip) {
-                const num = bot.locateItem(
-                    this.options.ensureEquipped.offhand.name,
-                    bot.items,
-                    this.options.ensureEquipped.offhand.filters,
-                )
+            if (ensureEquipped?.offhand && !ensureEquipped.offhand.unequip) {
+                const num = bot.locateItem(ensureEquipped.offhand.name, bot.items, ensureEquipped.offhand.filters)
                 if (num !== undefined) equipBatch.push({ num, slot: "offhand" })
             } else if (offhand) {
                 const num = bot.locateItem(offhand.name, bot.items, {
@@ -410,8 +412,8 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
 }
 
 export type WarriorAttackWithLuckStrategyOptions = WarriorAttackStrategyOptions & {
-    /** For the given monster name, if less than hp, switch to attributes */
-    switchConfig: [MonsterName, hp: number, generate: GenerateEnsureEquipped][]
+    /** For the given monster name, switch to attributes when crossing the HP threshold */
+    switchConfig: SwitchEquipmentOptions[]
 }
 
 /**
@@ -419,34 +421,8 @@ export type WarriorAttackWithLuckStrategyOptions = WarriorAttackStrategyOptions 
  */
 export class WarriorAttackWithAttributesStrategy extends WarriorAttackStrategy {
     declare public options: WarriorAttackWithLuckStrategyOptions
-    public originalEnsureEquipped = new Map<string, EnsureEquipped>()
 
     public constructor(options?: WarriorAttackWithLuckStrategyOptions) {
         super(options)
-    }
-
-    public onApply(bot: Warrior): void {
-        super.onApply(bot)
-        this.originalEnsureEquipped.set(bot.id, this.options.ensureEquipped)
-    }
-
-    protected async ensureEquipped(bot: Warrior): Promise<void> {
-        if (checkOnlyEveryMS(`equip_${bot.id}`, 2_000)) {
-            let switched = false
-            for (const [type, hpLessThan, generate] of this.options.switchConfig) {
-                const monster = bot.getEntity({ type, hpLessThan })
-                if (!monster) continue // No monster, or not low enough HP
-
-                // Equip with our attributes
-                this.botEnsureEquipped.set(bot.id, generateEnsureEquipped(bot, generate))
-                switched = true
-                break
-            }
-
-            // Use our original equipment
-            if (!switched) this.botEnsureEquipped.set(bot.id, this.originalEnsureEquipped.get(bot.id))
-        }
-
-        return super.ensureEquipped(bot)
     }
 }

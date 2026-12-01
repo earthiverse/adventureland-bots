@@ -160,27 +160,27 @@ const MAGE_ATTACK_STRATEGY = new MageAttackWithAttributesStrategy({
     },
     typeList: VALENTINES_MONSTERS,
     switchConfig: [
-        [
-            "dragold",
-            500_000,
-            {
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            5,
-            {
+            hpLessThan: 500_000,
+            type: "dragold",
+        },
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            1000,
-            {
+            hpLessThan: 5,
+            type: "pinkgoo",
+        },
+        {
+            generate: {
                 attributes: ["frequency"],
             },
-        ],
+            hpLessThan: 1000,
+            type: "pinkgoo",
+        },
     ],
 })
 
@@ -192,27 +192,27 @@ const PALADIN_ATTACK_STRATEGY = new PaladinAttackWithAttributesStrategy({
     },
     typeList: VALENTINES_MONSTERS,
     switchConfig: [
-        [
-            "dragold",
-            500_000,
-            {
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            5,
-            {
+            hpLessThan: 500_000,
+            type: "dragold",
+        },
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            1000,
-            {
+            hpLessThan: 5,
+            type: "pinkgoo",
+        },
+        {
+            generate: {
                 attributes: ["frequency"],
             },
-        ],
+            hpLessThan: 1000,
+            type: "pinkgoo",
+        },
     ],
 })
 
@@ -233,27 +233,27 @@ const PRIEST_ATTACK_STRATEGY = new PriestAttackWithAttributesStrategy({
     },
     typeList: VALENTINES_MONSTERS,
     switchConfig: [
-        [
-            "dragold",
-            500_000,
-            {
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            5,
-            {
+            hpLessThan: 500_000,
+            type: "dragold",
+        },
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            1000,
-            {
+            hpLessThan: 5,
+            type: "pinkgoo",
+        },
+        {
+            generate: {
                 attributes: ["frequency"],
             },
-        ],
+            hpLessThan: 1000,
+            type: "pinkgoo",
+        },
     ],
 })
 
@@ -268,27 +268,27 @@ const RANGER_ATTACK_STRATEGY = new RangerAttackWithAttributesStrategy({
     },
     typeList: VALENTINES_MONSTERS,
     switchConfig: [
-        [
-            "dragold",
-            500_000,
-            {
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            5,
-            {
+            hpLessThan: 500_000,
+            type: "dragold",
+        },
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            1000,
-            {
+            hpLessThan: 5,
+            type: "pinkgoo",
+        },
+        {
+            generate: {
                 attributes: ["frequency"],
             },
-        ],
+            hpLessThan: 1000,
+            type: "pinkgoo",
+        },
     ],
 })
 
@@ -309,27 +309,27 @@ const ROGUE_ATTACK_STRATEGY = new RogueAttackWithAttributesStrategy({
     },
     typeList: VALENTINES_MONSTERS,
     switchConfig: [
-        [
-            "dragold",
-            500_000,
-            {
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            5,
-            {
+            hpLessThan: 500_000,
+            type: "dragold",
+        },
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            1000,
-            {
+            hpLessThan: 5,
+            type: "pinkgoo",
+        },
+        {
+            generate: {
                 attributes: ["frequency"],
             },
-        ],
+            hpLessThan: 1000,
+            type: "pinkgoo",
+        },
     ],
 })
 
@@ -351,27 +351,27 @@ const WARRIOR_ATTACK_STRATEGY = new WarriorAttackWithAttributesStrategy({
     },
     typeList: VALENTINES_MONSTERS,
     switchConfig: [
-        [
-            "dragold",
-            500_000,
-            {
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            5,
-            {
+            hpLessThan: 500_000,
+            type: "dragold",
+        },
+        {
+            generate: {
                 attributes: ["luck"],
             },
-        ],
-        [
-            "pinkgoo",
-            1000,
-            {
+            hpLessThan: 5,
+            type: "pinkgoo",
+        },
+        {
+            generate: {
                 attributes: ["frequency"],
             },
-        ],
+            hpLessThan: 1000,
+            type: "pinkgoo",
+        },
     ],
 })
 

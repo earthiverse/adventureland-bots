@@ -57,6 +57,7 @@ import { constructPRatSetup } from "./prat.js"
 import { constructRatSetup } from "./rat.js"
 import { constructRGooHelperSetup, constructRGooSetup } from "./rgoo.js"
 import { constructRHarpySetup } from "./rharpy.js"
+import { constructRudolphHelperSetup, constructRudolphSetup } from "./rudolph.js"
 import { constructSkeletorSetup } from "./skeletor.js"
 import { constructSnowmanHelperSetup, constructSnowmanSetup } from "./snowman.js"
 import { constructSquigToadHelperSetup, constructSquigToadSetup } from "./squigtoad.js"
@@ -462,6 +463,7 @@ export function constructSetups(contexts: Strategist<PingCompensatedCharacter>[]
         rat: constructRatSetup(contexts),
         rgoo: rgooSetup,
         rharpy: constructRHarpySetup(contexts),
+        rudolph: constructRudolphSetup(contexts),
         scorpion: constructGenericSetup(contexts, ["scorpion", "phoenix"], true),
         skeletor: constructSkeletorSetup(contexts),
         snake: osnakeSetup,
@@ -544,6 +546,7 @@ export function constructHelperSetups(contexts: Strategist<PingCompensatedCharac
         porcupine: constructPorcupineHelperSetup(contexts),
         rat: constructGenericSetup(contexts, ["rat"]),
         rgoo: rgooSetup,
+        rudolph: constructRudolphHelperSetup(contexts),
         scorpion: constructGenericSetup(contexts, ["scorpion"]),
         snake: osnakeSetup,
         snowman: constructSnowmanHelperSetup(contexts),
