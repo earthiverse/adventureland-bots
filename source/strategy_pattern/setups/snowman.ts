@@ -1,4 +1,4 @@
-import { Mage, PingCompensatedCharacter, Priest, Warrior } from "alclient"
+import { PingCompensatedCharacter, Priest, Warrior } from "alclient"
 import { Strategist } from "../context.js"
 import { MageAttackStrategy } from "../strategies/attack_mage.js"
 import { PaladinAttackStrategy } from "../strategies/attack_paladin.js"
@@ -10,36 +10,11 @@ import { SpecialMonsterMoveStrategy } from "../strategies/move.js"
 import { CharacterConfig, Setup } from "./base"
 import { RETURN_HIGHEST } from "./equipment.js"
 
-class MageSnowmanAttackStrategy extends MageAttackStrategy {
-    public onApply(bot: Mage): void {
-        this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
-        this.options.generateEnsureEquipped.prefer = this.options.generateEnsureEquipped.prefer ?? {}
-        if (bot.isPVP()) {
-            // No splash damage
-            this.options.generateEnsureEquipped.prefer.mainhand = {
-                name: "firestaff",
-                filters: RETURN_HIGHEST,
-            }
-            this.options.generateEnsureEquipped.prefer.offhand = {
-                name: "wbookhs",
-                filters: RETURN_HIGHEST,
-            }
-        } else {
-            // Splash damage & additional monsters
-            this.options.generateEnsureEquipped.prefer.mainhand = {
-                name: "gstaff",
-                filters: RETURN_HIGHEST,
-            }
-            delete this.options.generateEnsureEquipped.prefer.offhand
-        }
-        super.onApply(bot)
-    }
-}
-
 class PriestSnowmanAttackStrategy extends PriestAttackStrategy {
     public onApply(bot: Priest): void {
         this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
         this.options.generateEnsureEquipped.prefer = this.options.generateEnsureEquipped.prefer ?? {}
+        this.options.generateEnsureEquipped.prefer.mainhand = { name: "pinkie", filters: RETURN_HIGHEST }
         this.options.generateEnsureEquipped.prefer.orb = { name: "jacko", filters: RETURN_HIGHEST }
         if (bot.isPVP()) {
             this.options.generateEnsureEquipped.prefer.ring1 = { name: "cring", filters: RETURN_HIGHEST }
@@ -57,34 +32,23 @@ class WarriorSnowmanAttackStrategy extends WarriorAttackStrategy {
     public onApply(bot: Warrior): void {
         this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
         this.options.generateEnsureEquipped.prefer = this.options.generateEnsureEquipped.prefer ?? {}
+        this.options.generateEnsureEquipped.prefer.mainhand = {
+            name: "rapier",
+            filters: RETURN_HIGHEST,
+        }
+        delete this.options.generateEnsureEquipped.prefer.offhand
         if (bot.isPVP()) {
             // No Splash Damage
             this.options.disableCleave = true
             delete this.options.enableEquipForCleave
-            this.options.generateEnsureEquipped.prefer.mainhand = {
-                name: "fireblade",
-                filters: RETURN_HIGHEST,
-            }
-            this.options.generateEnsureEquipped.prefer.offhand = {
-                name: "fireblade",
-                filters: RETURN_HIGHEST,
-            }
             this.options.generateEnsureEquipped.prefer.ring1 = {
                 name: "strring",
                 filters: RETURN_HIGHEST,
             }
         } else {
-            // Splash Damage & additional monsters
+            // Additional monsters
             delete this.options.disableCleave
             this.options.enableEquipForCleave = true
-            this.options.generateEnsureEquipped.prefer.mainhand = {
-                name: "vhammer",
-                filters: RETURN_HIGHEST,
-            }
-            this.options.generateEnsureEquipped.prefer.offhand = {
-                name: "ololipop",
-                filters: RETURN_HIGHEST,
-            }
             this.options.generateEnsureEquipped.prefer.ring1 = { name: "zapper", filters: RETURN_HIGHEST }
         }
         super.onApply(bot)
@@ -96,11 +60,15 @@ export function constructSnowmanSetup(contexts: Strategist<PingCompensatedCharac
 
     const mageConfig: CharacterConfig = {
         ctype: "mage",
-        attack: new MageSnowmanAttackStrategy({
+        attack: new MageAttackStrategy({
             contexts: contexts,
             disableEnergize: true,
             generateEnsureEquipped: {
-                attributes: ["blast", "explosion", "frequency"],
+                attributes: ["frequency"],
+                prefer: {
+                    mainhand: { name: "pinkie", filters: RETURN_HIGHEST },
+                    offhand: { name: "wbookhs", filters: RETURN_HIGHEST },
+                },
             },
             typeList: ["snowman", "arcticbee"],
         }),
@@ -123,9 +91,8 @@ export function constructSnowmanSetup(contexts: Strategist<PingCompensatedCharac
         attack: new WarriorSnowmanAttackStrategy({
             contexts: contexts,
             enableEquipForCleave: true,
-            enableGreedyAggro: true,
             generateEnsureEquipped: {
-                attributes: ["blast", "explosion", "frequency"],
+                attributes: ["frequency"],
             },
             typeList: ["snowman", "arcticbee"],
         }),
@@ -170,7 +137,10 @@ export function constructSnowmanHelperSetup(contexts: Strategist<PingCompensated
                         ctype: "mage",
                         attack: new MageAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["frequency"] },
+                            generateEnsureEquipped: {
+                                attributes: ["frequency"],
+                                prefer: { mainhand: { name: "pinkie", filters: RETURN_HIGHEST } },
+                            },
                             typeList: ["snowman", "arcticbee"],
                         }),
                         move: snowmanMoveStrategy,
@@ -198,7 +168,10 @@ export function constructSnowmanHelperSetup(contexts: Strategist<PingCompensated
                         ctype: "priest",
                         attack: new PriestAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["frequency"] },
+                            generateEnsureEquipped: {
+                                attributes: ["frequency"],
+                                prefer: { mainhand: { name: "pinkie", filters: RETURN_HIGHEST } },
+                            },
                             disableAbsorb: true,
                             typeList: ["snowman", "arcticbee"],
                         }),
@@ -241,7 +214,10 @@ export function constructSnowmanHelperSetup(contexts: Strategist<PingCompensated
                         ctype: "warrior",
                         attack: new WarriorAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["frequency"] },
+                            generateEnsureEquipped: {
+                                attributes: ["frequency"],
+                                prefer: { mainhand: { name: "rapier", filters: RETURN_HIGHEST } },
+                            },
                             disableAgitate: true,
                             typeList: ["snowman", "arcticbee"],
                         }),

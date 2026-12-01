@@ -1,4 +1,4 @@
-import { Mage, MonsterName, PingCompensatedCharacter, Warrior } from "alclient"
+import { MonsterName, PingCompensatedCharacter, Warrior } from "alclient"
 import { Strategist } from "../context.js"
 import type { SwitchEquipmentOptions } from "../strategies/attack.js"
 import { MageAttackStrategy } from "../strategies/attack_mage.js"
@@ -9,6 +9,7 @@ import { RogueAttackStrategy } from "../strategies/attack_rogue.js"
 import { WarriorAttackStrategy } from "../strategies/attack_warrior.js"
 import { SpecialMonsterMoveStrategy } from "../strategies/move.js"
 import { Setup } from "./base"
+import { RETURN_HIGHEST } from "./equipment.js"
 
 const typeList: MonsterName[] = ["grinch"]
 
@@ -21,23 +22,6 @@ const GRINCH_LUCK_SWITCH: SwitchEquipmentOptions[] = [
     },
 ]
 
-class MageGrinchAttackStrategy extends MageAttackStrategy {
-    public onApply(bot: Mage): void {
-        this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
-        this.options.generateEnsureEquipped.prefer = this.options.generateEnsureEquipped.prefer ?? {}
-        if (bot.isPVP()) {
-            // No splash damage
-            this.options.generateEnsureEquipped.prefer.mainhand = { name: "firestaff", filters: { returnHighestLevel: true } }
-            this.options.generateEnsureEquipped.prefer.offhand = { name: "wbookhs", filters: { returnHighestLevel: true } }
-        } else {
-            // Splash damage
-            this.options.generateEnsureEquipped.prefer.mainhand = { name: "gstaff", filters: { returnHighestLevel: true } }
-            delete this.options.generateEnsureEquipped.prefer.offhand
-        }
-        super.onApply(bot)
-    }
-}
-
 class WarriorGrinchAttackStrategy extends WarriorAttackStrategy {
     public onApply(bot: Warrior): void {
         this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
@@ -45,16 +29,14 @@ class WarriorGrinchAttackStrategy extends WarriorAttackStrategy {
         if (bot.isPVP()) {
             // No Splash Damage
             this.options.disableCleave = true
-            this.options.generateEnsureEquipped.prefer.mainhand = { name: "fireblade", filters: { returnHighestLevel: true } }
-            this.options.generateEnsureEquipped.prefer.offhand = { name: "fireblade", filters: { returnHighestLevel: true } }
-            delete this.options.enableEquipForStomp
+            this.options.generateEnsureEquipped.prefer.mainhand = { name: "swordofthedead", filters: RETURN_HIGHEST }
+            this.options.generateEnsureEquipped.prefer.offhand = { name: "fireblade", filters: RETURN_HIGHEST }
             delete this.options.enableEquipForCleave
         } else {
             // Splash Damage
             delete this.options.disableCleave
-            this.options.generateEnsureEquipped.prefer.mainhand = { name: "vhammer", filters: { returnHighestLevel: true } }
-            this.options.generateEnsureEquipped.prefer.offhand = { name: "ololipop", filters: { returnHighestLevel: true } }
-            this.options.enableEquipForStomp = true
+            this.options.generateEnsureEquipped.prefer.mainhand = { name: "vhammer", filters: RETURN_HIGHEST }
+            this.options.generateEnsureEquipped.prefer.offhand = { name: "fireblade", filters: RETURN_HIGHEST }
             this.options.enableEquipForCleave = true
         }
         super.onApply(bot)
@@ -71,10 +53,16 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                 characters: [
                     {
                         ctype: "mage",
-                        attack: new MageGrinchAttackStrategy({
+                        attack: new MageAttackStrategy({
                             contexts: contexts,
                             disableEnergize: true,
-                            generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
+                            generateEnsureEquipped: {
+                                attributes: ["int", "attack", "rpiercing"],
+                                prefer: {
+                                    mainhand: { name: "firestaff", filters: RETURN_HIGHEST },
+                                    offhand: { name: "wbook1", filters: RETURN_HIGHEST },
+                                },
+                            },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList
                         }),
@@ -95,8 +83,8 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                         ctype: "warrior",
                         attack: new WarriorGrinchAttackStrategy({
                             contexts: contexts,
+                            disableStomp: true,
                             enableEquipForCleave: true,
-                            enableEquipForStomp: true,
                             enableGreedyAggro: true,
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
@@ -124,6 +112,7 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                         ctype: "warrior",
                         attack: new WarriorGrinchAttackStrategy({
                             contexts: contexts,
+                            disableStomp: true,
                             enableEquipForCleave: true,
                             enableGreedyAggro: true,
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
@@ -232,8 +221,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                         attack: new WarriorAttackStrategy({
                             contexts: contexts,
                             disableAgitate: true,
+                            disableStomp: true,
                             enableEquipForCleave: true,
-                            enableEquipForStomp: true,
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,

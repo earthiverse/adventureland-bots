@@ -157,7 +157,7 @@ export const PRIEST_LUCK: EnsureEquipped = {
 
 export const PRIEST_FAST: EnsureEquipped = {
     ...PRIEST_NORMAL,
-    mainhand: { name: "wand", filters: RETURN_HIGHEST },
+    mainhand: { name: "pinkie", filters: RETURN_HIGHEST },
     offhand: UNEQUIP,
 }
 

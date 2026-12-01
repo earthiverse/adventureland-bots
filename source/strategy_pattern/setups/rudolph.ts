@@ -11,6 +11,7 @@ import { RogueAttackStrategy } from "../strategies/attack_rogue.js"
 import { WarriorAttackStrategy } from "../strategies/attack_warrior.js"
 import { SpecialMonsterMoveStrategy } from "../strategies/move.js"
 import type { CharacterConfig, Setup } from "./base.js"
+import { RETURN_HIGHEST } from "./equipment.js"
 
 const RUDOLPH_LUCK_SWITCH: SwitchEquipmentOptions[] = [
     {
@@ -37,13 +38,19 @@ class PriestRudolphAttackStrategy extends PriestAttackStrategy {
 
 class WarriorRudolphAttackStrategy extends WarriorAttackStrategy {
     public onApply(bot: Warrior): void {
+        this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
+        this.options.generateEnsureEquipped.prefer = this.options.generateEnsureEquipped.prefer ?? {}
         if (bot.isPVP()) {
             // Avoid splash damage on PVP servers
             this.options.disableCleave = true
             delete this.options.enableEquipForCleave
+            this.options.generateEnsureEquipped.prefer.mainhand = { name: "bataxe", filters: RETURN_HIGHEST }
+            delete this.options.generateEnsureEquipped.prefer.offhand
         } else {
             delete this.options.disableCleave
             this.options.enableEquipForCleave = true
+            delete this.options.generateEnsureEquipped.prefer.mainhand
+            delete this.options.generateEnsureEquipped.prefer.offhand
         }
         super.onApply(bot)
     }
