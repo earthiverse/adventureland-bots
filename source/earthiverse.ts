@@ -535,6 +535,11 @@ const applySetups = async (contexts: Strategist<PingCompensatedCharacter>[], set
                     priority.push("snowman")
                 }
             }
+
+            // Rudolph
+            if (context.bot.S.holidayseason && (context.bot.S.rudolph as ServerInfoDataLive)?.live) {
+                priority.push("rudolph")
+            }
         }
     }
 

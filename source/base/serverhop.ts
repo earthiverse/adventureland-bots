@@ -4,9 +4,9 @@ import AL, {
     MonsterName,
     PingCompensatedCharacter,
     ServerIdentifier,
-    ServerInfoDataLive,
     ServerRegion,
 } from "alclient"
+import type { MapName, ServerInfoData } from "alclient"
 import { Strategist } from "../strategy_pattern/context.js"
 
 export const SERVER_HOP_SERVERS: [ServerRegion, ServerIdentifier][] = [
@@ -479,40 +479,56 @@ export async function getHalloweenMonsterPriority(avoidPVP = false) {
     return toReturn
 }
 
-export async function getHolidaySeasonMonsterPriority(avoidPVP = false) {
-    if (!AL.Database.connection) return []
+const HOLIDAY_SEASON_MONSTER_PRIORITY: MonsterName[] = ["grinch", "snowman", "rudolph"]
+const HOLIDAY_SEASON_SERVER_INFO_MONSTERS: MonsterName[] = ["grinch", "rudolph"]
+const HOLIDAY_SEASON_SERVER_PRIORITY = ["EUI", "EUII", "USI", "USII", "USIII", "ASIAI", "EUPVP", "USPVP"]
 
-    const monsterPriority: MonsterName[] = ["grinch", "snowman"]
-    const serverPriority = ["EUI", "EUII", "USI", "USII", "USIII", "ASIAI", "EUPVP", "USPVP"]
+export type HolidaySeasonEntity = {
+    hp?: number
+    in?: string
+    lastSeen?: number
+    level?: number
+    map?: MapName
+    name?: string
+    serverIdentifier: ServerIdentifier
+    serverRegion: ServerRegion
+    target?: string
+    type: MonsterName
+    x?: number
+    y?: number
+}
 
-    const entityFilters = {
-        $and: [
-            {
-                $or: [{ "s.fullguardx": undefined }, { "s.fullguardx.ms": { $lt: 30000 } }],
-            },
-            {
-                $or: [{ "s.fullguard": undefined }, { "s.fullguard.ms": { $lt: 30000 } }],
-            },
-        ],
-        lastSeen: { $gt: Date.now() - 30000 },
-        type: { $in: monsterPriority },
-    }
-    const serverFilters = {}
-    if (avoidPVP) {
-        entityFilters["serverIdentifier"] = { $ne: "PVP" }
-        serverFilters["serverIdentifier"] = { $ne: "PVP" }
-    }
+export type HolidaySeasonServer = {
+    S?: ServerInfoData
+    serverIdentifier: ServerIdentifier
+    serverRegion: ServerRegion
+}
 
-    const entities = await AL.EntityModel.find(entityFilters).lean().exec()
-    const servers = await AL.ServerModel.find(serverFilters).lean().exec()
+export type HolidaySeasonMonster = {
+    hp?: number
+    id?: string
+    lastSeen?: string
+    level?: number
+    map?: MapName
+    serverIdentifier: ServerIdentifier
+    serverRegion: ServerRegion
+    target?: string
+    type: MonsterName
+    x?: number
+    y?: number
+}
 
-    const toReturn = []
+export function buildHolidaySeasonMonsterPriority(
+    entities: HolidaySeasonEntity[],
+    servers: HolidaySeasonServer[] = [],
+): HolidaySeasonMonster[] {
+    const toReturn: HolidaySeasonMonster[] = []
     for (const entity of entities) {
         if (entity.in && entity.in !== entity.map) continue // Don't include instanced monsters
         toReturn.push({
             hp: entity.hp,
             id: entity.name,
-            lastSeen: new Date(entity.lastSeen).toISOString(),
+            lastSeen: entity.lastSeen !== undefined ? new Date(entity.lastSeen).toISOString() : undefined,
             level: entity.level,
             map: entity.map,
             serverIdentifier: entity.serverIdentifier,
@@ -524,32 +540,46 @@ export async function getHolidaySeasonMonsterPriority(avoidPVP = false) {
         })
     }
     for (const server of servers) {
-        if (
-            server.S.grinch &&
-            (server.S.grinch as ServerInfoDataLive).live &&
-            !toReturn.some(
-                (e) =>
-                    e.serverIdentifier === server.serverIdentifier &&
-                    e.serverRegion === server.serverRegion &&
-                    e.type === "grinch",
-            )
-        ) {
-            // It's live, but we don't have it in entities, add it
-            toReturn.push({
-                hp: (server.S.grinch as ServerInfoDataLive).hp,
-                serverIdentifier: server.serverIdentifier,
-                serverRegion: server.serverRegion,
-                type: "grinch",
-            })
+        for (const type of HOLIDAY_SEASON_SERVER_INFO_MONSTERS) {
+            const sInfo = server.S?.[type]
+            if (
+                sInfo &&
+                "live" in sInfo &&
+                sInfo.live === true &&
+                !toReturn.some(
+                    (e) =>
+                        e.serverIdentifier === server.serverIdentifier &&
+                        e.serverRegion === server.serverRegion &&
+                        e.type === type,
+                )
+            ) {
+                // It's live, but we don't have it in entities, add it
+                toReturn.push({
+                    hp: sInfo.hp,
+                    serverIdentifier: server.serverIdentifier,
+                    serverRegion: server.serverRegion,
+                    type,
+                })
+            }
         }
     }
 
     toReturn.sort((a, b) => {
         // Monster Priority
-        if (a.type !== b.type) return monsterPriority.indexOf(a.type) - monsterPriority.indexOf(b.type)
+        if (a.type !== b.type) {
+            return (
+                HOLIDAY_SEASON_MONSTER_PRIORITY.indexOf(a.type) -
+                HOLIDAY_SEASON_MONSTER_PRIORITY.indexOf(b.type)
+            )
+        }
 
-        // Lower HP first
-        if (a.hp !== b.hp) return a.hp - b.hp
+        // HP Priority (Rudolph finishes at full HP, so higher HP is closer to completion)
+        if (a.hp !== b.hp) {
+            if (a.hp === undefined) return 1
+            if (b.hp === undefined) return -1
+            if (a.type === "rudolph") return b.hp - a.hp
+            return a.hp - b.hp
+        }
 
         // PVP Priority
         if (a.serverIdentifier !== "PVP" && b.serverIdentifier == "PVP") return -1
@@ -559,9 +589,38 @@ export async function getHolidaySeasonMonsterPriority(avoidPVP = false) {
         if (a.serverRegion !== b.serverRegion || a.serverIdentifier !== b.serverIdentifier) {
             const aKey = `${a.serverRegion}${a.serverIdentifier}`
             const bKey = `${b.serverRegion}${b.serverIdentifier}`
-            return serverPriority.indexOf(aKey) - serverPriority.indexOf(bKey)
+            return HOLIDAY_SEASON_SERVER_PRIORITY.indexOf(aKey) - HOLIDAY_SEASON_SERVER_PRIORITY.indexOf(bKey)
         }
+
+        return 0
     })
 
     return toReturn
+}
+
+export async function getHolidaySeasonMonsterPriority(avoidPVP = false): Promise<HolidaySeasonMonster[]> {
+    if (!AL.Database.connection) return []
+
+    const entityFilters = {
+        $and: [
+            {
+                $or: [{ "s.fullguardx": undefined }, { "s.fullguardx.ms": { $lt: 30000 } }],
+            },
+            {
+                $or: [{ "s.fullguard": undefined }, { "s.fullguard.ms": { $lt: 30000 } }],
+            },
+        ],
+        lastSeen: { $gt: Date.now() - 30000 },
+        type: { $in: HOLIDAY_SEASON_MONSTER_PRIORITY },
+    }
+    const serverFilters = {}
+    if (avoidPVP) {
+        entityFilters["serverIdentifier"] = { $ne: "PVP" }
+        serverFilters["serverIdentifier"] = { $ne: "PVP" }
+    }
+
+    const entities = await AL.EntityModel.find(entityFilters).lean().exec()
+    const servers = await AL.ServerModel.find(serverFilters).lean().exec()
+
+    return buildHolidaySeasonMonsterPriority(entities, servers)
 }
