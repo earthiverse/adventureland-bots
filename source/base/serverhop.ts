@@ -479,7 +479,7 @@ export async function getHalloweenMonsterPriority(avoidPVP = false) {
     return toReturn
 }
 
-const HOLIDAY_SEASON_MONSTER_PRIORITY: MonsterName[] = ["grinch", "snowman", "rudolph"]
+const HOLIDAY_SEASON_MONSTER_PRIORITY: MonsterName[] = ["rudolph", "snowman", "grinch"]
 const HOLIDAY_SEASON_SERVER_INFO_MONSTERS: MonsterName[] = ["grinch", "rudolph"]
 const HOLIDAY_SEASON_SERVER_PRIORITY = ["EUI", "EUII", "USI", "USII", "USIII", "ASIAI", "EUPVP", "USPVP"]
 
