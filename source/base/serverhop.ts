@@ -6,7 +6,7 @@ import AL, {
     ServerIdentifier,
     ServerRegion,
 } from "alclient"
-import type { MapName, ServerInfoData } from "alclient"
+import type { MapName, ServerInfoData, ServerInfoDataLive } from "alclient"
 import { Strategist } from "../strategy_pattern/context.js"
 
 export const SERVER_HOP_SERVERS: [ServerRegion, ServerIdentifier][] = [
@@ -479,7 +479,12 @@ export async function getHalloweenMonsterPriority(avoidPVP = false) {
     return toReturn
 }
 
-const HOLIDAY_SEASON_MONSTER_PRIORITY: MonsterName[] = ["rudolph", "snowman", "grinch"]
+const HOLIDAY_SEASON_MONSTERS: MonsterName[] = ["rudolph", "grinch", "snowman"]
+const HOLIDAY_SEASON_MONSTER_TIER: Partial<Record<MonsterName, number>> = {
+    grinch: 0,
+    rudolph: 0,
+    snowman: 1,
+}
 const HOLIDAY_SEASON_SERVER_INFO_MONSTERS: MonsterName[] = ["grinch", "rudolph"]
 const HOLIDAY_SEASON_SERVER_PRIORITY = ["EUI", "EUII", "USI", "USII", "USIII", "ASIAI", "EUPVP", "USPVP"]
 
@@ -489,6 +494,7 @@ export type HolidaySeasonEntity = {
     lastSeen?: number
     level?: number
     map?: MapName
+    max_hp?: number
     name?: string
     serverIdentifier: ServerIdentifier
     serverRegion: ServerRegion
@@ -518,84 +524,203 @@ export type HolidaySeasonMonster = {
     y?: number
 }
 
+export type HolidaySeasonGData = {
+    monsters?: Partial<Record<MonsterName, { hp?: number }>>
+}
+
+function isLiveServerInfo(info: ServerInfoData[MonsterName] | undefined): info is ServerInfoDataLive {
+    return Boolean(info && "live" in info && info.live === true)
+}
+
+function getHolidaySeasonTier(type: MonsterName): number {
+    return HOLIDAY_SEASON_MONSTER_TIER[type] ?? HOLIDAY_SEASON_MONSTERS.length
+}
+
+function getHolidaySeasonServerPriorityIndex(region: ServerRegion, identifier: ServerIdentifier): number {
+    const index = HOLIDAY_SEASON_SERVER_PRIORITY.indexOf(`${region}${identifier}`)
+    return index === -1 ? HOLIDAY_SEASON_SERVER_PRIORITY.length : index
+}
+
+function resolveHolidaySeasonMaxHp(
+    type: MonsterName,
+    explicitMaxHp: number | undefined,
+    serverMaxHp: number | undefined,
+    G: HolidaySeasonGData | undefined,
+): number | undefined {
+    if (explicitMaxHp !== undefined && explicitMaxHp > 0) return explicitMaxHp
+    if (serverMaxHp !== undefined && serverMaxHp > 0) return serverMaxHp
+    const gHp = G?.monsters?.[type]?.hp
+    if (gHp !== undefined && gHp > 0) return gHp
+    return undefined
+}
+
+export function getHolidaySeasonRemainingHpRatio(
+    type: MonsterName,
+    hp?: number,
+    maxHp?: number,
+): number | undefined {
+    if (hp === undefined || maxHp === undefined || !Number.isFinite(hp) || !Number.isFinite(maxHp) || maxHp <= 0) {
+        return undefined
+    }
+    // Rudolph finishes at full HP; compute (maxHp - hp) / maxHp directly to avoid 1 - hp / maxHp rounding drift
+    if (type === "rudolph") return (maxHp - hp) / maxHp
+    return hp / maxHp
+}
+
+export function pickHolidaySeasonBoss(
+    serverInfo?: ServerInfoData,
+    G: HolidaySeasonGData | undefined = AL.Game.G,
+): "rudolph" | "grinch" | undefined {
+    const rudolphInfo = serverInfo?.rudolph
+    const grinchInfo = serverInfo?.grinch
+    const rudolphLive = isLiveServerInfo(rudolphInfo) ? rudolphInfo : undefined
+    const grinchLive = isLiveServerInfo(grinchInfo) ? grinchInfo : undefined
+
+    if (!rudolphLive && !grinchLive) return undefined
+    if (rudolphLive && !grinchLive) return "rudolph"
+    if (!rudolphLive && grinchLive) return "grinch"
+
+    const rudolphRatio = getHolidaySeasonRemainingHpRatio(
+        "rudolph",
+        rudolphLive.hp,
+        resolveHolidaySeasonMaxHp("rudolph", rudolphLive.max_hp, undefined, G),
+    )
+    const grinchRatio = getHolidaySeasonRemainingHpRatio(
+        "grinch",
+        grinchLive.hp,
+        resolveHolidaySeasonMaxHp("grinch", grinchLive.max_hp, undefined, G),
+    )
+
+    if (grinchRatio !== undefined && (rudolphRatio === undefined || grinchRatio < rudolphRatio)) {
+        return "grinch"
+    }
+    return "rudolph"
+}
+
 export function buildHolidaySeasonMonsterPriority(
     entities: HolidaySeasonEntity[],
     servers: HolidaySeasonServer[] = [],
+    G: HolidaySeasonGData | undefined = AL.Game.G,
 ): HolidaySeasonMonster[] {
-    const toReturn: HolidaySeasonMonster[] = []
+    const serverMaxHp = new Map<string, number>()
+    for (const server of servers) {
+        for (const type of HOLIDAY_SEASON_MONSTERS) {
+            const sInfo = server.S?.[type]
+            if (isLiveServerInfo(sInfo) && sInfo.max_hp > 0) {
+                serverMaxHp.set(`${server.serverRegion}:${server.serverIdentifier}:${type}`, sInfo.max_hp)
+            }
+        }
+    }
+
+    const entries: Array<{ monster: HolidaySeasonMonster; remainingHpRatio?: number }> = []
     for (const entity of entities) {
         if (entity.in && entity.in !== entity.map) continue // Don't include instanced monsters
-        toReturn.push({
-            hp: entity.hp,
-            id: entity.name,
-            lastSeen: entity.lastSeen !== undefined ? new Date(entity.lastSeen).toISOString() : undefined,
-            level: entity.level,
-            map: entity.map,
-            serverIdentifier: entity.serverIdentifier,
-            serverRegion: entity.serverRegion,
-            target: entity.target,
-            type: entity.type,
-            x: entity.x,
-            y: entity.y,
+        const maxHp = resolveHolidaySeasonMaxHp(
+            entity.type,
+            entity.max_hp,
+            serverMaxHp.get(`${entity.serverRegion}:${entity.serverIdentifier}:${entity.type}`),
+            G,
+        )
+        entries.push({
+            monster: {
+                hp: entity.hp,
+                id: entity.name,
+                lastSeen: entity.lastSeen !== undefined ? new Date(entity.lastSeen).toISOString() : undefined,
+                level: entity.level,
+                map: entity.map,
+                serverIdentifier: entity.serverIdentifier,
+                serverRegion: entity.serverRegion,
+                target: entity.target,
+                type: entity.type,
+                x: entity.x,
+                y: entity.y,
+            },
+            remainingHpRatio: getHolidaySeasonRemainingHpRatio(entity.type, entity.hp, maxHp),
         })
     }
     for (const server of servers) {
         for (const type of HOLIDAY_SEASON_SERVER_INFO_MONSTERS) {
             const sInfo = server.S?.[type]
             if (
-                sInfo &&
-                "live" in sInfo &&
-                sInfo.live === true &&
-                !toReturn.some(
+                isLiveServerInfo(sInfo) &&
+                !entries.some(
                     (e) =>
-                        e.serverIdentifier === server.serverIdentifier &&
-                        e.serverRegion === server.serverRegion &&
-                        e.type === type,
+                        e.monster.serverIdentifier === server.serverIdentifier &&
+                        e.monster.serverRegion === server.serverRegion &&
+                        e.monster.type === type,
                 )
             ) {
                 // It's live, but we don't have it in entities, add it
-                toReturn.push({
-                    hp: sInfo.hp,
-                    serverIdentifier: server.serverIdentifier,
-                    serverRegion: server.serverRegion,
-                    type,
+                const maxHp = resolveHolidaySeasonMaxHp(type, sInfo.max_hp, undefined, G)
+                entries.push({
+                    monster: {
+                        hp: sInfo.hp,
+                        serverIdentifier: server.serverIdentifier,
+                        serverRegion: server.serverRegion,
+                        type,
+                    },
+                    remainingHpRatio: getHolidaySeasonRemainingHpRatio(type, sInfo.hp, maxHp),
                 })
             }
         }
     }
 
-    toReturn.sort((a, b) => {
-        // Monster Priority
-        if (a.type !== b.type) {
-            return (
-                HOLIDAY_SEASON_MONSTER_PRIORITY.indexOf(a.type) -
-                HOLIDAY_SEASON_MONSTER_PRIORITY.indexOf(b.type)
-            )
+    entries.sort((a, b) => {
+        // Priority tier (Rudolph and Grinch share tier 0; Snowman is tier 1)
+        const aTier = getHolidaySeasonTier(a.monster.type)
+        const bTier = getHolidaySeasonTier(b.monster.type)
+        if (aTier !== bTier) return aTier - bTier
+
+        // Progress ratio (lower % HP remaining to finish comes first)
+        if (a.remainingHpRatio !== b.remainingHpRatio) {
+            if (a.remainingHpRatio === undefined) return 1
+            if (b.remainingHpRatio === undefined) return -1
+            return a.remainingHpRatio - b.remainingHpRatio
         }
 
-        // HP Priority (Rudolph finishes at full HP, so higher HP is closer to completion)
-        if (a.hp !== b.hp) {
-            if (a.hp === undefined) return 1
-            if (b.hp === undefined) return -1
-            if (a.type === "rudolph") return b.hp - a.hp
-            return a.hp - b.hp
+        // Raw HP fallback when max HP is unavailable for both monsters
+        if (a.remainingHpRatio === undefined) {
+            if (a.monster.type !== b.monster.type) {
+                return (
+                    HOLIDAY_SEASON_MONSTERS.indexOf(a.monster.type) -
+                    HOLIDAY_SEASON_MONSTERS.indexOf(b.monster.type)
+                )
+            }
+            if (a.monster.hp !== b.monster.hp) {
+                if (a.monster.hp === undefined) return 1
+                if (b.monster.hp === undefined) return -1
+                if (a.monster.type === "rudolph") return b.monster.hp - a.monster.hp
+                return a.monster.hp - b.monster.hp
+            }
         }
 
         // PVP Priority
-        if (a.serverIdentifier !== "PVP" && b.serverIdentifier == "PVP") return -1
-        if (b.serverIdentifier !== "PVP" && a.serverIdentifier == "PVP") return 1
+        if (a.monster.serverIdentifier !== "PVP" && b.monster.serverIdentifier === "PVP") return -1
+        if (b.monster.serverIdentifier !== "PVP" && a.monster.serverIdentifier === "PVP") return 1
+
+        // Monster tie-breaker within the same tier
+        if (a.monster.type !== b.monster.type) {
+            return (
+                HOLIDAY_SEASON_MONSTERS.indexOf(a.monster.type) -
+                HOLIDAY_SEASON_MONSTERS.indexOf(b.monster.type)
+            )
+        }
 
         // Server Priority
-        if (a.serverRegion !== b.serverRegion || a.serverIdentifier !== b.serverIdentifier) {
-            const aKey = `${a.serverRegion}${a.serverIdentifier}`
-            const bKey = `${b.serverRegion}${b.serverIdentifier}`
-            return HOLIDAY_SEASON_SERVER_PRIORITY.indexOf(aKey) - HOLIDAY_SEASON_SERVER_PRIORITY.indexOf(bKey)
+        if (
+            a.monster.serverRegion !== b.monster.serverRegion ||
+            a.monster.serverIdentifier !== b.monster.serverIdentifier
+        ) {
+            return (
+                getHolidaySeasonServerPriorityIndex(a.monster.serverRegion, a.monster.serverIdentifier) -
+                getHolidaySeasonServerPriorityIndex(b.monster.serverRegion, b.monster.serverIdentifier)
+            )
         }
 
         return 0
     })
 
-    return toReturn
+    return entries.map((entry) => entry.monster)
 }
 
 export async function getHolidaySeasonMonsterPriority(avoidPVP = false): Promise<HolidaySeasonMonster[]> {
@@ -611,7 +736,7 @@ export async function getHolidaySeasonMonsterPriority(avoidPVP = false): Promise
             },
         ],
         lastSeen: { $gt: Date.now() - 30000 },
-        type: { $in: HOLIDAY_SEASON_MONSTER_PRIORITY },
+        type: { $in: HOLIDAY_SEASON_MONSTERS },
     }
     const serverFilters = {}
     if (avoidPVP) {

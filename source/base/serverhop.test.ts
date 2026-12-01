@@ -1,19 +1,44 @@
+import type { ServerInfoData } from "alclient"
 import {
     type HolidaySeasonEntity,
+    type HolidaySeasonGData,
     type HolidaySeasonServer,
     buildHolidaySeasonMonsterPriority,
+    pickHolidaySeasonBoss,
 } from "./serverhop.js"
 
-test("orders grinch, snowman, then rudolph", () => {
-    const entities: HolidaySeasonEntity[] = [
-        { hp: 3_000_000, serverIdentifier: "I", serverRegion: "US", type: "rudolph" },
-        { hp: 100, serverIdentifier: "I", serverRegion: "US", type: "snowman" },
-        { hp: 10_000_000, serverIdentifier: "I", serverRegion: "US", type: "grinch" },
+const testG: HolidaySeasonGData = {
+    monsters: {
+        grinch: { hp: 24_000_000 },
+        rudolph: { hp: 4_000_000 },
+        snowman: { hp: 1200 },
+    },
+}
+
+test("interleaves rudolph and grinch by remaining HP percentage ahead of snowman", () => {
+    const grinchAheadEntities: HolidaySeasonEntity[] = [
+        { hp: 2_000_000, serverIdentifier: "I", serverRegion: "US", type: "rudolph" }, // 50% remaining
+        { hp: 1, serverIdentifier: "I", serverRegion: "US", type: "snowman" }, // 0.08% remaining, lower tier
+        { hp: 4_800_000, serverIdentifier: "I", serverRegion: "US", type: "grinch" }, // 20% remaining
     ]
 
-    const result = buildHolidaySeasonMonsterPriority(entities)
+    expect(buildHolidaySeasonMonsterPriority(grinchAheadEntities, [], testG).map((monster) => monster.type)).toEqual([
+        "grinch",
+        "rudolph",
+        "snowman",
+    ])
 
-    expect(result.map((monster) => monster.type)).toEqual(["grinch", "snowman", "rudolph"])
+    const rudolphAheadEntities: HolidaySeasonEntity[] = [
+        { hp: 4_800_000, serverIdentifier: "I", serverRegion: "US", type: "grinch" }, // 20% remaining
+        { hp: 1, serverIdentifier: "I", serverRegion: "US", type: "snowman" },
+        { hp: 3_600_000, serverIdentifier: "I", serverRegion: "US", type: "rudolph" }, // 10% remaining
+    ]
+
+    expect(buildHolidaySeasonMonsterPriority(rudolphAheadEntities, [], testG).map((monster) => monster.type)).toEqual([
+        "rudolph",
+        "grinch",
+        "snowman",
+    ])
 })
 
 test("sorts rudolph highest HP first", () => {
@@ -23,7 +48,7 @@ test("sorts rudolph highest HP first", () => {
         { hp: 2_000_000, serverIdentifier: "I", serverRegion: "EU", type: "rudolph" },
     ]
 
-    const result = buildHolidaySeasonMonsterPriority(entities)
+    const result = buildHolidaySeasonMonsterPriority(entities, [], testG)
 
     expect(result.map((monster) => monster.hp)).toEqual([3_600_000, 2_000_000, 120_000])
 })
@@ -36,7 +61,7 @@ test("sorts grinch and snowman lowest HP first", () => {
         { hp: 200, serverIdentifier: "I", serverRegion: "EU", type: "snowman" },
     ]
 
-    const result = buildHolidaySeasonMonsterPriority(entities)
+    const result = buildHolidaySeasonMonsterPriority(entities, [], testG)
 
     expect(result.map((monster) => [monster.type, monster.hp])).toEqual([
         ["grinch", 3_000_000],
@@ -53,13 +78,37 @@ test("prefers non-PVP and server priority on ties", () => {
         { hp: 1_000_000, serverIdentifier: "I", serverRegion: "EU", type: "rudolph" },
     ]
 
-    const result = buildHolidaySeasonMonsterPriority(entities)
+    const result = buildHolidaySeasonMonsterPriority(entities, [], testG)
 
     expect(result.map((monster) => `${monster.serverRegion}${monster.serverIdentifier}`)).toEqual([
         "EUI",
         "USI",
         "USPVP",
     ])
+})
+
+test("breaks exact percentage ties between rudolph and grinch by non-PVP then rudolph", () => {
+    const pvpTieEntities: HolidaySeasonEntity[] = [
+        { hp: 3_600_000, serverIdentifier: "PVP", serverRegion: "US", type: "rudolph" }, // 10% remaining
+        { hp: 2_400_000, serverIdentifier: "I", serverRegion: "EU", type: "grinch" }, // 10% remaining
+    ]
+
+    expect(
+        buildHolidaySeasonMonsterPriority(pvpTieEntities, [], testG).map(
+            (monster) => `${monster.type}:${monster.serverRegion}${monster.serverIdentifier}`,
+        ),
+    ).toEqual(["grinch:EUI", "rudolph:USPVP"])
+
+    const nonPvpTieEntities: HolidaySeasonEntity[] = [
+        { hp: 2_400_000, serverIdentifier: "I", serverRegion: "EU", type: "grinch" }, // 10% remaining
+        { hp: 3_600_000, serverIdentifier: "I", serverRegion: "US", type: "rudolph" }, // 10% remaining
+    ]
+
+    expect(
+        buildHolidaySeasonMonsterPriority(nonPvpTieEntities, [], testG).map(
+            (monster) => `${monster.type}:${monster.serverRegion}${monster.serverIdentifier}`,
+        ),
+    ).toEqual(["rudolph:USI", "grinch:EUI"])
 })
 
 test("falls back to live server info", () => {
@@ -86,7 +135,7 @@ test("falls back to live server info", () => {
         },
     ]
 
-    const result = buildHolidaySeasonMonsterPriority(entities, servers)
+    const result = buildHolidaySeasonMonsterPriority(entities, servers, undefined)
 
     expect(result).toEqual([
         {
@@ -115,6 +164,34 @@ test("falls back to live server info", () => {
             type: "rudolph",
         },
     ])
+
+    const rudolphCloserServers: HolidaySeasonServer[] = [
+        {
+            S: {
+                grinch: { hp: 1_500_000, live: true, map: "main", max_hp: 24_000_000 }, // 6.25% remaining
+                rudolph: { hp: 3_800_000, live: true, map: "winterland", max_hp: 4_000_000 }, // 5% remaining
+            },
+            serverIdentifier: "I",
+            serverRegion: "EU",
+        },
+        {
+            S: {
+                grinch: { hp: 2_400_000, live: true, map: "main", max_hp: 24_000_000 }, // 10% remaining
+            },
+            serverIdentifier: "I",
+            serverRegion: "US",
+        },
+    ]
+
+    const rudolphAheadResult = buildHolidaySeasonMonsterPriority(
+        [{ hp: 2_400_000, name: "g_us", serverIdentifier: "I", serverRegion: "US", type: "grinch" }],
+        rudolphCloserServers,
+        undefined,
+    )
+
+    expect(
+        rudolphAheadResult.map((monster) => `${monster.type}:${monster.serverRegion}${monster.serverIdentifier}`),
+    ).toEqual(["rudolph:EUI", "grinch:EUI", "grinch:USI"])
 })
 
 test("skips instanced entities", () => {
@@ -143,7 +220,7 @@ test("skips instanced entities", () => {
         },
     ]
 
-    const result = buildHolidaySeasonMonsterPriority(entities)
+    const result = buildHolidaySeasonMonsterPriority(entities, [], testG)
 
     expect(result).toEqual([
         {
@@ -160,4 +237,50 @@ test("skips instanced entities", () => {
             y: -1562,
         },
     ])
+})
+
+test("picks active holiday boss by lowest remaining HP percentage", () => {
+    expect(pickHolidaySeasonBoss(undefined, testG)).toBeUndefined()
+
+    const neitherLive: ServerInfoData = {
+        grinch: { live: false, spawn: "2026-12-01T12:00:00Z" },
+        rudolph: { live: false, spawn: "2026-12-01T12:00:00Z" },
+    }
+    expect(pickHolidaySeasonBoss(neitherLive, testG)).toBeUndefined()
+
+    const onlyRudolph: ServerInfoData = {
+        grinch: { live: false, spawn: "2026-12-01T12:00:00Z" },
+        rudolph: { hp: 100_000, live: true, map: "winterland", max_hp: 4_000_000 },
+    }
+    expect(pickHolidaySeasonBoss(onlyRudolph, testG)).toBe("rudolph")
+
+    const onlyGrinch: ServerInfoData = {
+        grinch: { hp: 20_000_000, live: true, map: "main", max_hp: 24_000_000 },
+        rudolph: { live: false, spawn: "2026-12-01T12:00:00Z" },
+    }
+    expect(pickHolidaySeasonBoss(onlyGrinch, testG)).toBe("grinch")
+
+    const grinchCloser: ServerInfoData = {
+        grinch: { hp: 4_800_000, live: true, map: "main", max_hp: 24_000_000 }, // 20% remaining
+        rudolph: { hp: 2_000_000, live: true, map: "winterland", max_hp: 4_000_000 }, // 50% remaining
+    }
+    expect(pickHolidaySeasonBoss(grinchCloser, testG)).toBe("grinch")
+
+    const rudolphCloser: ServerInfoData = {
+        grinch: { hp: 4_800_000, live: true, map: "main", max_hp: 24_000_000 }, // 20% remaining
+        rudolph: { hp: 3_600_000, live: true, map: "winterland", max_hp: 4_000_000 }, // 10% remaining
+    }
+    expect(pickHolidaySeasonBoss(rudolphCloser, testG)).toBe("rudolph")
+
+    const exactTie: ServerInfoData = {
+        grinch: { hp: 2_400_000, live: true, map: "main", max_hp: 24_000_000 }, // 10% remaining
+        rudolph: { hp: 3_600_000, live: true, map: "winterland", max_hp: 4_000_000 }, // 10% remaining
+    }
+    expect(pickHolidaySeasonBoss(exactTie, testG)).toBe("rudolph")
+
+    const zeroMaxHpFallback: ServerInfoData = {
+        grinch: { hp: 4_800_000, live: true, map: "main", max_hp: 0 }, // falls back to 24M => 20% remaining
+        rudolph: { hp: 2_000_000, live: true, map: "winterland", max_hp: 0 }, // falls back to 4M => 50% remaining
+    }
+    expect(pickHolidaySeasonBoss(zeroMaxHpFallback, testG)).toBe("grinch")
 })

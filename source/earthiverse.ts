@@ -24,6 +24,7 @@ import {
     getLunarNewYearMonsterPriority,
     getServerHopMonsterPriority,
     getValentinesMonsterPriority,
+    pickHolidaySeasonBoss,
 } from "./base/serverhop.js"
 import { defaultNewMerchantStrategyOptions, NewMerchantStrategyOptions, startMerchant } from "./merchant/strategy.js"
 import { filterContexts, Strategist, Strategy } from "./strategy_pattern/context.js"
@@ -501,7 +502,8 @@ const applySetups = async (contexts: Strategist<PingCompensatedCharacter>[], set
 
             // Christmas
             if (context.bot.S.holidayseason) {
-                if ((context.bot.S.grinch as ServerInfoDataLive)?.live) priority.push("grinch")
+                const holidayBoss = pickHolidaySeasonBoss(context.bot.S, context.bot.G)
+                if (holidayBoss) priority.push(holidayBoss)
             }
 
             // Franky
@@ -534,11 +536,6 @@ const applySetups = async (contexts: Strategist<PingCompensatedCharacter>[], set
                     // No snowman nearby, go to snowman
                     priority.push("snowman")
                 }
-            }
-
-            // Rudolph
-            if (context.bot.S.holidayseason && (context.bot.S.rudolph as ServerInfoDataLive)?.live) {
-                priority.push("rudolph")
             }
         }
     }
