@@ -1,5 +1,6 @@
 import { Mage, MonsterName, PingCompensatedCharacter, Warrior } from "alclient"
 import { Strategist } from "../context.js"
+import type { SwitchEquipmentOptions } from "../strategies/attack.js"
 import { MageAttackStrategy } from "../strategies/attack_mage.js"
 import { PaladinAttackStrategy } from "../strategies/attack_paladin.js"
 import { PriestAttackStrategy } from "../strategies/attack_priest.js"
@@ -10,6 +11,15 @@ import { SpecialMonsterMoveStrategy } from "../strategies/move.js"
 import { Setup } from "./base"
 
 const typeList: MonsterName[] = ["grinch"]
+
+const GRINCH_LUCK_SWITCH: SwitchEquipmentOptions[] = [
+    {
+        checkServerInfo: true,
+        generate: { attributes: ["luck"] },
+        hpLessThan: 2_000_000,
+        type: "grinch",
+    },
+]
 
 class MageGrinchAttackStrategy extends MageAttackStrategy {
     public onApply(bot: Mage): void {
@@ -64,7 +74,8 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                         attack: new MageGrinchAttackStrategy({
                             contexts: contexts,
                             disableEnergize: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList
                         }),
                         move: grinchMoveStrategy
@@ -74,7 +85,8 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                         attack: new PriestAttackStrategy({
                             contexts: contexts,
                             disableEnergize: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                         }),
                         move: grinchMoveStrategy
@@ -86,7 +98,8 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                             enableEquipForCleave: true,
                             enableEquipForStomp: true,
                             enableGreedyAggro: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList
                         }),
                         move: grinchMoveStrategy
@@ -101,7 +114,8 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                         attack: new PriestAttackStrategy({
                             contexts: contexts,
                             disableEnergize: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                         }),
                         move: grinchMoveStrategy
@@ -112,7 +126,8 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                             contexts: contexts,
                             enableEquipForCleave: true,
                             enableGreedyAggro: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList
                         }),
                         move: grinchMoveStrategy
@@ -135,7 +150,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                         ctype: "mage",
                         attack: new MageAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                             hasTarget: true
                         }),
@@ -150,7 +166,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                         ctype: "paladin",
                         attack: new PaladinAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                             hasTarget: true
                         }),
@@ -166,7 +183,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                         attack: new PriestAttackStrategy({
                             contexts: contexts,
                             disableAbsorb: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                             hasTarget: true
                         }),
@@ -181,7 +199,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                         ctype: "ranger",
                         attack: new RangerAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["dex", "attack", "apiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                             hasTarget: true
                         }),
@@ -196,7 +215,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                         ctype: "rogue",
                         attack: new RogueAttackStrategy({
                             contexts: contexts,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["dex", "attack", "apiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                             hasTarget: true
                         }),
@@ -214,7 +234,8 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             disableAgitate: true,
                             enableEquipForCleave: true,
                             enableEquipForStomp: true,
-                            generateEnsureEquipped: { attributes: ["luck"] },
+                            generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
+                            switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                             hasTarget: true
                         }),
