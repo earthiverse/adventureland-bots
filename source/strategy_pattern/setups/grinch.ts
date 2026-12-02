@@ -1,12 +1,13 @@
 import { MonsterName, PingCompensatedCharacter, Warrior } from "alclient"
 import { Strategist } from "../context.js"
-import type { SwitchEquipmentOptions } from "../strategies/attack.js"
+import { suppress_errors } from "../logging.js"
+import { IDLE_ATTACK_MONSTERS, type SwitchEquipmentOptions } from "../strategies/attack.js"
 import { MageAttackStrategy } from "../strategies/attack_mage.js"
 import { PaladinAttackStrategy } from "../strategies/attack_paladin.js"
 import { PriestAttackStrategy } from "../strategies/attack_priest.js"
 import { RangerAttackStrategy } from "../strategies/attack_ranger.js"
 import { RogueAttackStrategy } from "../strategies/attack_rogue.js"
-import { WarriorAttackStrategy } from "../strategies/attack_warrior.js"
+import { WarriorAttackStrategy, type WarriorAttackStrategyOptions } from "../strategies/attack_warrior.js"
 import { SpecialMonsterMoveStrategy } from "../strategies/move.js"
 import { Setup } from "./base"
 import { RETURN_HIGHEST } from "./equipment.js"
@@ -22,7 +23,30 @@ const GRINCH_LUCK_SWITCH: SwitchEquipmentOptions[] = [
     },
 ]
 
+export const GRINCH_AGITATE_ALLOWLIST: MonsterName[] = ["grinch", ...IDLE_ATTACK_MONSTERS]
+
+export function shouldAgitateGrinch(bot: Pick<Warrior, "canUse" | "getEntity">): boolean {
+    if (!bot.canUse("agitate")) return false
+    const grinch = bot.getEntity({
+        hasTarget: false,
+        type: "grinch",
+        withinRange: "agitate",
+    })
+    if (!grinch) return false
+    const unwantedEntity = bot.getEntity({
+        hasTarget: false,
+        notTypeList: GRINCH_AGITATE_ALLOWLIST,
+        withinRange: "agitate",
+    })
+    return !unwantedEntity
+}
+
 class WarriorGrinchAttackStrategy extends WarriorAttackStrategy {
+    public constructor(options?: WarriorAttackStrategyOptions) {
+        super(options)
+        if (!this.options.disableAgitate) this.interval.push("agitate")
+    }
+
     public onApply(bot: Warrior): void {
         this.options.generateEnsureEquipped = this.options.generateEnsureEquipped ?? {}
         this.options.generateEnsureEquipped.prefer = this.options.generateEnsureEquipped.prefer ?? {}
@@ -41,10 +65,19 @@ class WarriorGrinchAttackStrategy extends WarriorAttackStrategy {
         }
         super.onApply(bot)
     }
+
+    protected agitateTargets(bot: Warrior): Promise<unknown> {
+        if (this.options.disableAgitate || !shouldAgitateGrinch(bot)) return Promise.resolve()
+        return bot.agitate().catch(suppress_errors)
+    }
 }
 
 export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharacter>[]): Setup {
-    const grinchMoveStrategy = new SpecialMonsterMoveStrategy({ contexts: contexts, ignoreMaps: ["bank", "bank_b", "bank_u", "hut", "woffice"], typeList: typeList })
+    const grinchMoveStrategy = new SpecialMonsterMoveStrategy({
+        contexts: contexts,
+        ignoreMaps: ["bank", "bank_b", "bank_u", "hut", "woffice"],
+        typeList: typeList,
+    })
 
     return {
         configs: [
@@ -64,9 +97,9 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                                 },
                             },
                             switchConfig: GRINCH_LUCK_SWITCH,
-                            typeList: typeList
+                            typeList: typeList,
                         }),
-                        move: grinchMoveStrategy
+                        move: grinchMoveStrategy,
                     },
                     {
                         ctype: "priest",
@@ -77,7 +110,7 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                         }),
-                        move: grinchMoveStrategy
+                        move: grinchMoveStrategy,
                     },
                     {
                         ctype: "warrior",
@@ -85,14 +118,13 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                             contexts: contexts,
                             disableStomp: true,
                             enableEquipForCleave: true,
-                            enableGreedyAggro: true,
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
-                            typeList: typeList
+                            typeList: typeList,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
             {
                 id: "grinch_priest,warrior",
@@ -106,7 +138,7 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
                         }),
-                        move: grinchMoveStrategy
+                        move: grinchMoveStrategy,
                     },
                     {
                         ctype: "warrior",
@@ -114,21 +146,24 @@ export function constructGrinchSetup(contexts: Strategist<PingCompensatedCharact
                             contexts: contexts,
                             disableStomp: true,
                             enableEquipForCleave: true,
-                            enableGreedyAggro: true,
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
-                            typeList: typeList
+                            typeList: typeList,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
-        ]
+        ],
     }
 }
 
 export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedCharacter>[]): Setup {
-    const grinchMoveStrategy = new SpecialMonsterMoveStrategy({ contexts: contexts, ignoreMaps: ["bank", "bank_b", "bank_u", "hut", "woffice"], typeList: typeList })
+    const grinchMoveStrategy = new SpecialMonsterMoveStrategy({
+        contexts: contexts,
+        ignoreMaps: ["bank", "bank_b", "bank_u", "hut", "woffice"],
+        typeList: typeList,
+    })
 
     return {
         configs: [
@@ -142,11 +177,11 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
-                            hasTarget: true
+                            hasTarget: true,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
             {
                 id: "grinch_paladin",
@@ -158,11 +193,11 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
-                            hasTarget: true
+                            hasTarget: true,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
             {
                 id: "grinch_priest",
@@ -175,11 +210,11 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             generateEnsureEquipped: { attributes: ["int", "attack", "rpiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
-                            hasTarget: true
+                            hasTarget: true,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
             {
                 id: "grinch_ranger",
@@ -191,11 +226,11 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             generateEnsureEquipped: { attributes: ["dex", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
-                            hasTarget: true
+                            hasTarget: true,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
             {
                 id: "grinch_rogue",
@@ -207,11 +242,11 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             generateEnsureEquipped: { attributes: ["dex", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
-                            hasTarget: true
+                            hasTarget: true,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
             },
             {
                 id: "grinch_warrior",
@@ -226,12 +261,12 @@ export function constructGrinchHelperSetup(contexts: Strategist<PingCompensatedC
                             generateEnsureEquipped: { attributes: ["str", "attack", "apiercing"] },
                             switchConfig: GRINCH_LUCK_SWITCH,
                             typeList: typeList,
-                            hasTarget: true
+                            hasTarget: true,
                         }),
-                        move: grinchMoveStrategy
-                    }
-                ]
-            }
-        ]
+                        move: grinchMoveStrategy,
+                    },
+                ],
+            },
+        ],
     }
 }
