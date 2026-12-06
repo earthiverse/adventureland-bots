@@ -18,6 +18,8 @@ export type BuyConfig = {
      * TODO: Add support for ` | { [T in number]: number }`
      */
     buyPrice?: number | "ponty"
+    /** Stop buying once we own at least this many total across bank and characters */
+    buyMax?: number
 }
 
 export type CraftConfig = {
@@ -735,6 +737,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         hold: ["merchant"],
         buy: true,
         buyPrice: 5_000_000,
+        buyMax: 1000,
     },
     oozingterror: {
         ...SELL_TO_NPC,
@@ -1235,11 +1238,12 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     },
 } as ItemConfig // TODO: Add new items to ALClient
 
-export function wantToBuyFromPlayer(itemConfig: ItemConfig, item: TradeItem): boolean {
+export function wantToBuyFromPlayer(itemConfig: ItemConfig, item: TradeItem, ownedCount?: number): boolean {
     const config = itemConfig[item.name]
 
     if (!config) return false // No config
     if (!config.buy) return false // We don't want to buy
+    if (config.buyMax !== undefined && ownedCount !== undefined && ownedCount >= config.buyMax) return false
 
     if (typeof config.buyPrice === "number") {
         if ((item.level ?? 0) > 0) return false // We're not buying this item if leveled
@@ -1494,6 +1498,11 @@ export async function runSanityCheckOnItemConfig(itemConfig = DEFAULT_ITEM_CONFI
                         }
                     }
                 }
+            }
+
+            if (config.buyMax !== undefined && config.buyMax <= 0) {
+                console.warn(`${itemName} has non-positive buyMax (${config.buyMax}), removing 'buyMax'`)
+                delete config.buyMax
             }
 
             if (config.sell) {
@@ -1849,6 +1858,38 @@ export async function getItemCounts(owner: string): Promise<ItemCounts> {
     return countMap
 }
 
+export function getTotalItemCount(itemCounts: ItemCounts | undefined, itemName: ItemName): number {
+    const levelCounts = itemCounts?.get(itemName)
+    if (!levelCounts) return 0
+
+    let total = 0
+    for (const countData of levelCounts.values()) {
+        total += countData.q
+    }
+    return total
+}
+
+export function getOwnedItemCount(
+    itemName: ItemName,
+    bot: Pick<Character, "countItem" | "id" | "owner">,
+    itemCounts?: ItemCounts,
+    otherBots: Iterable<Pick<Character, "countItem" | "id" | "owner">> = [],
+): number {
+    const dbCount = getTotalItemCount(itemCounts, itemName)
+
+    const seen = new Set<unknown>()
+    let liveCount = 0
+    for (const candidate of [bot, ...otherBots]) {
+        if (bot.owner !== undefined && candidate.owner !== bot.owner) continue
+        const key = candidate.id || candidate
+        if (seen.has(key)) continue
+        seen.add(key)
+        liveCount += candidate.countItem(itemName)
+    }
+
+    return Math.max(dbCount, liveCount)
+}
+
 /**
  * Reduces the count of the item. Useful to call before doing things that will/may
  * alter our item counts
@@ -1866,4 +1907,24 @@ export function reduceCount(owner: string, item: ItemData) {
     if (!countData) return // We don't have any count data
     countData.inventorySpaces -= 1
     countData.q -= item.q ?? 1
+}
+
+export function increaseCount(owner: string, item: ItemData): void {
+    const countMap = OWNER_ITEM_COUNTS.get(owner)
+    if (!countMap) return
+
+    const delta = item.q ?? 1
+    let itemMap = countMap.get(item.name)
+    if (!itemMap) {
+        if (delta <= 0) return
+        itemMap = new Map()
+        countMap.set(item.name, itemMap)
+    }
+
+    const countData = itemMap.get(item.level)
+    if (countData) {
+        countData.q = Math.max(0, countData.q + delta)
+    } else if (delta > 0) {
+        itemMap.set(item.level, { inventorySpaces: 1, q: delta })
+    }
 }

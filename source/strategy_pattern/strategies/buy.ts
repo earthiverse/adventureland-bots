@@ -1,4 +1,13 @@
-import AL, { type GData, ItemName, IPosition, ItemDataTrade, PingCompensatedCharacter, Item, Tools } from "alclient"
+import AL, {
+    type GData,
+    type ItemData,
+    ItemName,
+    IPosition,
+    ItemDataTrade,
+    PingCompensatedCharacter,
+    Item,
+    Tools,
+} from "alclient"
 import type { TradeItem } from "alclient/build/TradeItem.js"
 import { Loop, LoopName, Strategist, Strategy, filterContexts } from "../context.js"
 import {
@@ -6,6 +15,10 @@ import {
     DEFAULT_ITEM_CONFIG,
     HoldConfig,
     ItemConfig,
+    type ItemCounts,
+    getItemCounts,
+    getOwnedItemCount,
+    increaseCount,
     runSanityCheckOnItemConfig,
 } from "../../base/itemsNew.js"
 
@@ -15,6 +28,7 @@ export function getPlayerPurchaseQuantity(
     bot: Pick<PingCompensatedCharacter, "countItem" | "gold">,
     enableBuyForProfit = false,
     g: GData = AL.Game.G,
+    ownedCount?: number,
 ): number {
     const config: HoldConfig & BuyConfig = itemConfig[forSaleItem.name]
     if (!config) return 0 // Not in config
@@ -39,6 +53,11 @@ export function getPlayerPurchaseQuantity(
                 forSaleItem.price <=
                     forSaleItem.calculateValue() * g.multipliers.secondhands_mult + (forSaleItem.l ? 250_000 : 0)))
     ) {
+        if (config.buyMax !== undefined) {
+            const remaining = config.buyMax - (ownedCount ?? bot.countItem(forSaleItem.name))
+            if (remaining <= 0) return 0
+            return Math.min(maxQuantity, remaining)
+        }
         return maxQuantity
     }
 
@@ -62,11 +81,17 @@ export function getPontyUnitPrice(item: Item, g: GData = AL.Game.G): number {
 export function shouldBuyFromPonty(
     itemConfig: ItemConfig,
     pontyItem: ItemDataTrade,
-    bot: Pick<PingCompensatedCharacter, "esize" | "gold" | "hasItem" | "items">,
+    bot: Pick<PingCompensatedCharacter, "countItem" | "esize" | "gold" | "hasItem" | "items">,
     g: GData = AL.Game.G,
+    ownedCount?: number,
 ): boolean {
     const config: BuyConfig = itemConfig[pontyItem.name]
     if (!config?.buy) return false
+
+    const quantity = pontyItem.q ?? 1
+    if (config.buyMax !== undefined && (ownedCount ?? bot.countItem(pontyItem.name)) + quantity > config.buyMax) {
+        return false
+    }
 
     const itemData = new Item(pontyItem, g)
     const pontyPrice = getPontyUnitPrice(itemData, g)
@@ -138,20 +163,46 @@ export class BuyStrategy<Type extends PingCompensatedCharacter> implements Strat
         if (this.secondhandsListener) bot.socket.removeListener("secondhands", this.secondhandsListener)
     }
 
+    protected getOwnedItemCount(bot: Type, itemName: ItemName, itemCounts: ItemCounts): number {
+        const otherBots = filterContexts(this.options.contexts, { owner: bot.owner }).map((context) => context.bot)
+        return getOwnedItemCount(itemName, bot, itemCounts, otherBots)
+    }
+
     protected async buyFromPlayers(bot: Type) {
         const players = bot.getPlayers({
             withinRange: AL.Constants.NPC_INTERACTION_DISTANCE,
         })
+        if (players.length === 0) return
+
+        const itemCounts = await getItemCounts(bot.owner)
+        const minOwned = new Map<ItemName, number>()
+
         for (const player of players) {
             for (const [tradeSlot, forSaleItem] of player.getItemsForSale()) {
+                const ownedCount = Math.max(
+                    this.getOwnedItemCount(bot, forSaleItem.name, itemCounts),
+                    minOwned.get(forSaleItem.name) ?? 0,
+                )
                 const quantity = getPlayerPurchaseQuantity(
                     this.options.itemConfig,
                     forSaleItem,
                     bot,
                     this.options.enableBuyForProfit,
+                    AL.Game.G,
+                    ownedCount,
                 )
                 if (quantity <= 0) continue // We don't want to buy it
-                await bot.buyFromMerchant(player.id, tradeSlot, forSaleItem.rid, quantity)
+
+                // Reserve before awaiting because buyFromMerchant resolves before bot.items updates
+                const purchased: ItemData = { level: forSaleItem.level, name: forSaleItem.name, q: quantity }
+                increaseCount(bot.owner, purchased)
+                try {
+                    await bot.buyFromMerchant(player.id, tradeSlot, forSaleItem.rid, quantity)
+                    minOwned.set(forSaleItem.name, ownedCount + quantity)
+                } catch (error) {
+                    increaseCount(bot.owner, { ...purchased, q: -quantity })
+                    throw error
+                }
             }
         }
     }
@@ -178,10 +229,28 @@ export class BuyStrategy<Type extends PingCompensatedCharacter> implements Strat
             pontyItems = await bot.getPontyItems()
         }
 
-        for (const pontyItem of pontyItems) {
-            if (!shouldBuyFromPonty(this.options.itemConfig, pontyItem, bot)) continue
+        if (pontyItems.length === 0) return
 
-            await bot.buyFromPonty(pontyItem)
+        const itemCounts = await getItemCounts(bot.owner)
+        const minOwned = new Map<ItemName, number>()
+
+        for (const pontyItem of pontyItems) {
+            const ownedCount = Math.max(
+                this.getOwnedItemCount(bot, pontyItem.name, itemCounts),
+                minOwned.get(pontyItem.name) ?? 0,
+            )
+            if (!shouldBuyFromPonty(this.options.itemConfig, pontyItem, bot, AL.Game.G, ownedCount)) continue
+
+            const quantity = pontyItem.q ?? 1
+            const purchased: ItemData = { level: pontyItem.level, name: pontyItem.name, q: quantity }
+            increaseCount(bot.owner, purchased)
+            try {
+                await bot.buyFromPonty(pontyItem)
+                minOwned.set(pontyItem.name, ownedCount + quantity)
+            } catch (error) {
+                increaseCount(bot.owner, { ...purchased, q: -quantity })
+                throw error
+            }
         }
     }
 

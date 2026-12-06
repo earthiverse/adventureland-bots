@@ -1,6 +1,15 @@
 import { type GData, type ItemDataTrade, Merchant } from "alclient"
 import { TradeItem } from "alclient/build/TradeItem.js"
-import type { ItemConfig } from "../../base/itemsNew.js"
+import {
+    DEFAULT_ITEM_CONFIG,
+    type ItemConfig,
+    type ItemCounts,
+    type LevelCounts,
+    OWNER_ITEM_COUNTS,
+    getOwnedItemCount,
+    increaseCount,
+    wantToBuyFromPlayer,
+} from "../../base/itemsNew.js"
 import { getPlayerPurchaseQuantity, shouldBuyFromPonty } from "./buy.js"
 
 const testG = {
@@ -81,4 +90,86 @@ test("allows numeric buyPrice at Ponty when Ponty price is within limit", () => 
     // "ponty" buyPrice still buys
     const pontyJacko: ItemDataTrade = { level: 0, name: "jacko", price: 0, rid: "p4" }
     expect(shouldBuyFromPonty(config, pontyJacko, merchant, testG)).toBe(true)
+})
+
+test("caps player purchases at buyMax using ownedCount", () => {
+    const config: ItemConfig = {
+        offeringp: { buy: true, buyMax: 1000, buyPrice: 5_000_000 },
+    }
+    const listing = new TradeItem({ name: "offeringp", price: 5_000_000, q: 25, rid: "r3" }, testG)
+    const merchant = makeMerchant(500_000_000)
+
+    expect(getPlayerPurchaseQuantity(config, listing, merchant, false, testG, 990)).toBe(10)
+    expect(getPlayerPurchaseQuantity(config, listing, merchant, false, testG, 1000)).toBe(0)
+    expect(getPlayerPurchaseQuantity(config, listing, merchant, false, testG, 1050)).toBe(0)
+})
+
+test("caps Ponty purchases so stack does not exceed buyMax", () => {
+    const config: ItemConfig = {
+        offeringp: { buy: true, buyMax: 1000, buyPrice: 5_000_000 },
+    }
+    const merchant = makeMerchant(500_000_000)
+    const pontyStack: ItemDataTrade = { name: "offeringp", price: 0, q: 3, rid: "p5" }
+    const pontySingle: ItemDataTrade = { name: "offeringp", price: 0, q: 1, rid: "p6" }
+
+    expect(shouldBuyFromPonty(config, pontyStack, merchant, testG, 997)).toBe(true)
+    expect(shouldBuyFromPonty(config, pontyStack, merchant, testG, 998)).toBe(false)
+    expect(shouldBuyFromPonty(config, pontySingle, merchant, testG, 1000)).toBe(false)
+})
+
+test("wantToBuyFromPlayer respects buyMax when ownedCount is provided", () => {
+    const config: ItemConfig = {
+        offeringp: { buy: true, buyMax: 1000, buyPrice: 5_000_000 },
+    }
+    const listing = new TradeItem({ name: "offeringp", price: 5_000_000, q: 10, rid: "r4" }, testG)
+
+    expect(wantToBuyFromPlayer(config, listing, 999)).toBe(true)
+    expect(wantToBuyFromPlayer(config, listing, 1000)).toBe(false)
+    expect(wantToBuyFromPlayer(config, listing, 1200)).toBe(false)
+})
+
+test("getOwnedItemCount combines live bots safely and increaseCount tracks reservations", () => {
+    const owner = "test_owner_buymax"
+    const bot1 = makeMerchant(0)
+    bot1.id = "mer1"
+    bot1.owner = owner
+    bot1.items = [{ name: "offeringp", q: 400 }]
+
+    const bot2 = makeMerchant(0)
+    bot2.id = "war1"
+    bot2.owner = owner
+    bot2.items = [{ name: "offeringp", q: 250 }]
+
+    const otherOwnerBot = makeMerchant(0)
+    otherOwnerBot.id = "other1"
+    otherOwnerBot.owner = "someone_else"
+    otherOwnerBot.items = [{ name: "offeringp", q: 999 }]
+
+    const levelCounts: LevelCounts = new Map<number | undefined, { inventorySpaces: number; q: number }>([
+        [undefined, { inventorySpaces: 1, q: 900 }],
+    ])
+    const itemCounts: ItemCounts = new Map([["offeringp", levelCounts]])
+
+    try {
+        OWNER_ITEM_COUNTS.set(owner, itemCounts)
+
+        // Uses DB count when higher than live bots (900 > 650), ignores other owners & duplicates
+        expect(getOwnedItemCount("offeringp", bot1, itemCounts, [bot1, bot2, otherOwnerBot])).toBe(900)
+
+        // Uses live count when higher than DB count (650 > 500)
+        levelCounts.set(undefined, { inventorySpaces: 1, q: 500 })
+        expect(getOwnedItemCount("offeringp", bot1, itemCounts, [bot1, bot2, otherOwnerBot])).toBe(650)
+
+        // increaseCount updates cached OWNER_ITEM_COUNTS and rolls back cleanly
+        increaseCount(owner, { name: "offeringp", q: 10 })
+        expect(itemCounts.get("offeringp")?.get(undefined)?.q).toBe(510)
+        increaseCount(owner, { name: "offeringp", q: -10 })
+        expect(itemCounts.get("offeringp")?.get(undefined)?.q).toBe(500)
+    } finally {
+        OWNER_ITEM_COUNTS.delete(owner)
+    }
+})
+
+test("DEFAULT_ITEM_CONFIG caps offeringp at 1000", () => {
+    expect(DEFAULT_ITEM_CONFIG.offeringp?.buyMax).toBe(1000)
 })

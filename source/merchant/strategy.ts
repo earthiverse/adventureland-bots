@@ -60,6 +60,7 @@ import {
     type LevelCounts,
     UpgradeConfig,
     getItemCounts,
+    getOwnedItemCount,
     reduceCount,
     wantToBuyFromPlayer,
     wantToDestroy,
@@ -2817,6 +2818,13 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
             .lean()
             .exec()
 
+        if (sellingMerchants.length === 0) return
+
+        const itemCounts = await getItemCounts(bot.owner)
+        const otherBots = filterContexts(this.options.contexts ?? [], { owner: bot.owner }).map(
+            (context) => context.bot,
+        )
+
         // Check if there's anything we want to buy
         merchantSearch: for (const sellingMerchant of sellingMerchants) {
             for (const sN in sellingMerchant.slots) {
@@ -2827,7 +2835,8 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
                 if (slotData.b) continue // Buying, not selling
 
                 const tradeItem = new TradeItem(slotData, AL.Game.G)
-                if (!wantToBuyFromPlayer(this.options.itemConfig, tradeItem)) continue // We don't want to buy
+                const ownedCount = getOwnedItemCount(tradeItem.name, bot, itemCounts, otherBots)
+                if (!wantToBuyFromPlayer(this.options.itemConfig, tradeItem, ownedCount)) continue // We don't want to buy
                 if (bot.gold < tradeItem.price) continue // We don't have enough gold
 
                 // Move to the merchant
@@ -3113,6 +3122,9 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
     protected async listForSale(bot: Merchant): Promise<void> {
         if (!bot.stand) return // We don't have the stand open
 
+        let itemCounts: ItemCounts | undefined
+        let otherBots: PingCompensatedCharacter[] | undefined
+
         for (const iN in this.options.itemConfig) {
             const itemName = iN as ItemName
             const config = this.options.itemConfig[itemName]
@@ -3121,8 +3133,21 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
             if (config.buy) {
                 if (bot.isListedForPurchase(itemName)) continue // Already listed for sale
 
+                let quantity: number | undefined
+                if (config.buyMax !== undefined) {
+                    if (itemCounts === undefined) {
+                        itemCounts = await getItemCounts(bot.owner)
+                        otherBots = filterContexts(this.options.contexts ?? [], { owner: bot.owner }).map(
+                            (context) => context.bot,
+                        )
+                    }
+                    const remaining = config.buyMax - getOwnedItemCount(itemName, bot, itemCounts, otherBots)
+                    if (remaining <= 0) continue
+                    quantity = Math.min(remaining, Game.G.items[itemName].s ?? 1)
+                }
+
                 if (typeof config.buyPrice == "number") {
-                    await bot.listForPurchase(itemName, config.buyPrice)
+                    await bot.listForPurchase(itemName, config.buyPrice, undefined, quantity)
                 } else if (config.buyPrice == "ponty") {
                     const item = new Item(
                         {
@@ -3131,7 +3156,12 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
                         },
                         Game.G,
                     )
-                    await bot.listForPurchase(itemName, item.calculateValue() * Game.G.multipliers.secondhands_mult)
+                    await bot.listForPurchase(
+                        itemName,
+                        item.calculateValue() * Game.G.multipliers.secondhands_mult,
+                        undefined,
+                        quantity,
+                    )
                 }
 
                 // TODO: Add support for buyPrice array
