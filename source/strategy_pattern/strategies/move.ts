@@ -1140,15 +1140,17 @@ export class SpecialMonsterMoveStrategy implements Strategy<Character> {
             path = [botPos, destPoint]
         } else {
             try {
+                const avoidMaps = (Object.keys(bot.G.maps) as MapName[]).filter((map) => map !== bot.map)
                 const fullPath = AL.Pathfinder.getPath(botPos, destPoint, {
+                    avoidMaps,
                     avoidTownWarps: true,
                     speed: bot.speed,
                 })
-                path = []
-                for (const step of fullPath) {
-                    if (step.method !== "move" || step.map !== bot.map) break
-                    path.push({ map: step.map, x: step.x, y: step.y })
+                if (fullPath.some((step) => step.method !== "move" || step.map !== bot.map)) {
+                    await stopIfOvershooting()
+                    return
                 }
+                path = fullPath.map((step) => ({ map: step.map, x: step.x, y: step.y }))
             } catch {
                 return
             }

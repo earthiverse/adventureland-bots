@@ -15,6 +15,7 @@ const testG = {
     },
     maps: {
         main: { monsters: [], safe: false, spawns: [[0, 0]] },
+        mtunnel: { monsters: [], safe: false, spawns: [[0, 0]] },
     },
     monsters: {
         grinch: { hp: 24_000_000, mp: 480_000, range: 120, speed: 40 },
@@ -453,5 +454,68 @@ describe("SpecialMonsterMoveStrategy kiting", () => {
         const dashDest = dashSpy.mock.calls[0][0]
         const distMoved = Tools.distance({ x: warrior.x, y: warrior.y }, dashDest)
         expect(distMoved).toBeCloseTo(23, 5)
+    })
+
+    test("avoids other maps when pathfinding around obstacles", async () => {
+        jest.spyOn(Pathfinder, "canWalkPath")
+            .mockReturnValueOnce(false)
+            .mockReturnValue(true)
+        const getPathSpy = jest.spyOn(Pathfinder, "getPath").mockReturnValue([
+            { map: "main", method: "move", x: 50, y: 0 },
+            { map: "main", method: "move", x: 120, y: 0 },
+            { map: "main", method: "move", x: 120, y: 300 },
+        ])
+
+        const strategy = new TestSpecialMonsterMoveStrategy({ disableCheckDB: true, typeList: ["grinch"] })
+        const monster = makeMonster({ x: 0, y: 0 })
+        const kane = makeNPCPlayer("$Kane", 120, 300)
+        const bot = makeMage({
+            party: "p1",
+            partyData: { list: ["bot1"], party: {} },
+            x: 50,
+            y: 0,
+        })
+        bot.entities.set(monster.id, monster)
+        bot.players.set("$Kane", kane)
+
+        const moveSpy = jest.spyOn(bot, "move").mockResolvedValue({ map: "main", x: bot.x, y: bot.y })
+
+        await strategy.runKiteToNPC(bot)
+
+        expect(getPathSpy).toHaveBeenCalledWith(
+            { map: "main", x: 50, y: 0 },
+            { map: "main", x: 120, y: 300 },
+            { avoidMaps: ["mtunnel"], avoidTownWarps: true, speed: bot.speed },
+        )
+        expect(moveSpy).toHaveBeenCalledTimes(1)
+        const [targetX, targetY] = moveSpy.mock.calls[0]
+        expect(getHitboxDistanceAt(bot, { x: targetX, y: targetY }, monster)).toBeLessThanOrEqual(getKiteRange(bot.range))
+    })
+
+    test("does not walk toward doors when getPath crosses map boundaries", async () => {
+        jest.spyOn(Pathfinder, "canWalkPath").mockReturnValue(false)
+        jest.spyOn(Pathfinder, "getPath").mockReturnValue([
+            { map: "main", method: "move", x: 50, y: 0 },
+            { map: "main", method: "move", x: 100, y: 0 },
+            { map: "mtunnel", method: "door", spawn: 0, x: 0, y: 0 },
+        ])
+
+        const strategy = new TestSpecialMonsterMoveStrategy({ disableCheckDB: true, typeList: ["grinch"] })
+        const monster = makeMonster({ x: 0, y: 0 })
+        const kane = makeNPCPlayer("$Kane", 500, 0)
+        const bot = makeMage({
+            party: "p1",
+            partyData: { list: ["bot1"], party: {} },
+            x: 50,
+            y: 0,
+        })
+        bot.entities.set(monster.id, monster)
+        bot.players.set("$Kane", kane)
+
+        const moveSpy = jest.spyOn(bot, "move").mockResolvedValue({ map: "main", x: bot.x, y: bot.y })
+
+        await strategy.runKiteToNPC(bot)
+
+        expect(moveSpy).not.toHaveBeenCalled()
     })
 })
