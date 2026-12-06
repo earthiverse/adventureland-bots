@@ -15,12 +15,11 @@ import AL, {
     Tools,
     Warrior,
 } from "alclient"
-import { checkOnlyEveryMS, sleep } from "../../base/general.js"
+import { sleep } from "../../base/general.js"
 import { invalidateMonsterCache } from "../../base/monsters.js"
 import { offsetPositionParty } from "../../base/locations.js"
 import { getMsSinceLastHpDrop, getMsToDeath } from "../../base/timetokill.js"
 import {
-    sortClosestDistance,
     sortClosestDistancePathfinder,
     sortSpreadOut,
     sortTypeThenClosest,
@@ -368,7 +367,8 @@ export class ImprovedMoveStrategy implements Strategy<Character> {
         if (dist <= bot.range) return // Already in range
 
         // Server maximum dash distance is 50, minimum is 10
-        const maxDashDist = Math.min(49.9, dist)
+        const neededDist = dist - getKiteRange(bot.range)
+        const maxDashDist = Math.min(49.9, neededDist)
         if (maxDashDist < 10) return
 
         const angle = Math.atan2(target.y - bot.y, target.x - bot.x)
@@ -543,12 +543,149 @@ export type SpecialMonsterMoveStrategyOptions = {
     typeList: MonsterName[]
 }
 
+export const KITE_RANGE_BUFFER = 10
+export const KITE_MIN_MOVE_DISTANCE = 2
+export const KITE_NPC_SWITCH_HYSTERESIS = 100
+
+export type KiteDestination = IPosition & { id: string }
+
+/** Returns the target hitbox distance to keep while kiting inside `botRange`. */
+export function getKiteRange(botRange: number): number {
+    return Math.max(0, botRange - Math.min(KITE_RANGE_BUFFER, botRange * 0.2))
+}
+
+/** Evaluates hitbox distance if `bot` were standing at `point`. */
+export function getHitboxDistanceAt(
+    bot: Pick<Character, "height" | "in" | "map" | "width">,
+    point: Pick<IPosition, "x" | "y">,
+    target: Pick<Entity, "height" | "in" | "map" | "width" | "x" | "y">,
+): number {
+    return AL.Tools.distance(
+        { height: bot.height, in: bot.in, map: bot.map, width: bot.width, x: point.x, y: point.y },
+        target,
+    )
+}
+
+/** Picks the NPC closest to `monster`, keeping `previousId` unless another is significantly closer. */
+export function selectKiteDestination(
+    destinations: KiteDestination[],
+    monster: Pick<IPosition, "x" | "y">,
+    previousId?: string,
+): KiteDestination | undefined {
+    if (destinations.length === 0) return undefined
+
+    let best = destinations[0]
+    let bestDist = Math.hypot(best.x - monster.x, best.y - monster.y)
+    let previous: KiteDestination | undefined
+    let previousDist = Infinity
+
+    for (const dest of destinations) {
+        const dist = Math.hypot(dest.x - monster.x, dest.y - monster.y)
+        if (dist < bestDist) {
+            best = dest
+            bestDist = dist
+        }
+        if (previousId !== undefined && dest.id === previousId) {
+            previous = dest
+            previousDist = dist
+        }
+    }
+
+    if (previous && previousDist <= bestDist + KITE_NPC_SWITCH_HYSTERESIS) {
+        return previous
+    }
+    return best
+}
+
+/** Clips `path` to waypoints reachable while keeping hitbox distance within `kiteRange`. */
+export function findKitePathPoints(
+    bot: Pick<Character, "height" | "in" | "map" | "width" | "x" | "y">,
+    monster: Pick<Entity, "height" | "in" | "map" | "width" | "x" | "y">,
+    path: IPosition[],
+    kiteRange: number,
+): IPosition[] {
+    if (path.length < 2) return []
+
+    const distanceAt = (x: number, y: number): number => getHitboxDistanceAt(bot, { x, y }, monster)
+    const points: IPosition[] = []
+    const pending: IPosition[] = []
+    let inKiteRange = distanceAt(path[0].x, path[0].y) <= kiteRange
+
+    for (let i = 0; i < path.length - 1; i++) {
+        const a = path[i]
+        const b = path[i + 1]
+        let segmentStartT = 0
+
+        if (!inKiteRange) {
+            // Find closest approach to monster on [a, b] since box-to-box distance is convex
+            let lo = 0
+            let hi = 1
+            for (let iter = 0; iter < 20; iter++) {
+                const m1 = lo + (hi - lo) / 3
+                const m2 = hi - (hi - lo) / 3
+                const d1 = distanceAt(a.x + (b.x - a.x) * m1, a.y + (b.y - a.y) * m1)
+                const d2 = distanceAt(a.x + (b.x - a.x) * m2, a.y + (b.y - a.y) * m2)
+                if (d1 <= d2) hi = m2
+                else lo = m1
+            }
+            const tMin = (lo + hi) / 2
+            const minDist = distanceAt(a.x + (b.x - a.x) * tMin, a.y + (b.y - a.y) * tMin)
+
+            if (minDist > kiteRange) {
+                const dA = distanceAt(a.x, a.y)
+                const dB = distanceAt(b.x, b.y)
+                if (dB < dA) {
+                    pending.push({ map: bot.map, x: b.x, y: b.y })
+                    continue
+                }
+                break
+            }
+
+            inKiteRange = true
+            if (pending.length > 0) {
+                points.push(...pending)
+                pending.length = 0
+            }
+            segmentStartT = tMin
+        }
+
+        if (distanceAt(b.x, b.y) <= kiteRange) {
+            points.push({ map: bot.map, x: b.x, y: b.y })
+            continue
+        }
+
+        // Binary search for the furthest point along [segmentStartT, 1] still within kiteRange
+        let lo = segmentStartT
+        let hi = 1
+        for (let iter = 0; iter < 18; iter++) {
+            const mid = (lo + hi) / 2
+            const dist = distanceAt(a.x + (b.x - a.x) * mid, a.y + (b.y - a.y) * mid)
+            if (dist <= kiteRange) lo = mid
+            else hi = mid
+        }
+        if (lo > 0) {
+            points.push({
+                map: bot.map,
+                x: a.x + (b.x - a.x) * lo,
+                y: a.y + (b.y - a.y) * lo,
+            })
+        }
+        break
+    }
+
+    return points
+}
+
 export class SpecialMonsterMoveStrategy implements Strategy<Character> {
     public loops = new Map<LoopName, Loop<Character>>()
 
     protected options: SpecialMonsterMoveStrategyOptions
 
     protected spawns: IPosition[]
+
+    protected lastKiteDestination = new Map<string, string>()
+
+    protected npcCache = new Map<string, { destinations: KiteDestination[]; fetchedAt: number }>()
 
     public constructor(options: SpecialMonsterMoveStrategyOptions) {
         this.options = options
@@ -712,8 +849,9 @@ export class SpecialMonsterMoveStrategy implements Strategy<Character> {
     }
 
     protected async move(bot: Character): Promise<IPosition> {
+        const kiteRange = getKiteRange(bot.range)
         const smartMoveOptions: SmartMoveOptions = {
-            getWithin: bot.range - 10,
+            getWithin: kiteRange,
             stopIfTrue: async (): Promise<boolean> => {
                 const target = await this.checkGoodData(bot, true, true)
                 if (!target || target === bot) return false // No target, keep looking
@@ -728,7 +866,15 @@ export class SpecialMonsterMoveStrategy implements Strategy<Character> {
         if (target && target !== bot) {
             if (AL.Tools.distance(bot, target) > bot.range) {
                 await this.useWarriorDash(bot, target)
-                return bot.smartMove(target, smartMoveOptions)
+                if (AL.Tools.distance(bot, target) <= bot.range) return undefined
+                let approachGetWithin = kiteRange
+                if (target.map === bot.map && AL.Pathfinder.canWalkPath(bot, target)) {
+                    // smartMove evaluates getWithin center-to-center; add hitbox gap so we stop at hitbox kiteRange
+                    const centerDist = Math.hypot(bot.x - target.x, bot.y - target.y)
+                    const hitboxDist = AL.Tools.distance(bot, target)
+                    approachGetWithin = kiteRange + Math.max(0, centerDist - hitboxDist)
+                }
+                return bot.smartMove(target, { ...smartMoveOptions, getWithin: approachGetWithin })
             }
             return undefined
         }
@@ -869,7 +1015,8 @@ export class SpecialMonsterMoveStrategy implements Strategy<Character> {
         if (dist <= bot.range) return // Already in range
 
         // Server maximum dash distance is 50, minimum is 10
-        const maxDashDist = Math.min(49.9, dist)
+        const neededDist = dist - getKiteRange(bot.range)
+        const maxDashDist = Math.min(49.9, neededDist)
         if (maxDashDist < 10) return
 
         const angle = Math.atan2(target.y - bot.y, target.x - bot.x)
@@ -890,84 +1037,152 @@ export class SpecialMonsterMoveStrategy implements Strategy<Character> {
     }
 
     protected async kiteToNPC(bot: Character) {
-        const monster = bot.getEntity({ typeList: this.options.typeList })
+        const monster = bot.getEntity({ returnNearest: true, typeList: this.options.typeList })
         if (!monster) return // No target to kite to NPC
 
-        const destinations: IPosition[] = []
+        if (AL.Tools.distance(bot, monster) > bot.range) return // Out of range of monster, move() will handle approaching
+        const kiteRange = getKiteRange(bot.range)
+
+        const destinations: KiteDestination[] = []
 
         if (bot.map === "main") {
-            let kane = bot.players.get("$Kane")
-            if (!kane && this.options.contexts) {
-                for (const context of this.options.contexts) {
-                    if (!context.isReady()) continue
-                    if (context.bot == bot) continue // Already checked ourself
-                    kane = context.bot.players.get("$Kane")
-                    if (kane) break
+            for (const [playerId, npcId] of [
+                ["$Kane", "Kane"],
+                ["$Angel", "Angel"],
+            ] as const) {
+                let npc = bot.players.get(playerId)
+                if (!npc && this.options.contexts) {
+                    for (const context of filterContexts(this.options.contexts, { serverData: bot.serverData })) {
+                        if (!context.isReady()) continue
+                        if (context.bot == bot) continue // Already checked ourself
+                        npc = context.bot.players.get(playerId)
+                        if (npc) break
+                    }
                 }
+                if (npc) destinations.push({ id: npcId, map: npc.map, x: npc.x, y: npc.y })
             }
-            if (kane) destinations.push(kane)
-            let angel = bot.players.get("$Angel")
-            if (!angel && this.options.contexts) {
-                for (const context of this.options.contexts) {
-                    if (!context.isReady()) continue
-                    if (context.bot == bot) continue // Already checked ourself
-                    angel = context.bot.players.get("$Angel")
-                    if (angel) break
-                }
-            }
-            if (angel) destinations.push(angel)
 
-            if (
-                destinations.length == 0 &&
-                !this.options.disableCheckDB &&
-                checkOnlyEveryMS(`kiteToNpc_${bot.id}_${bot.serverData.region}${bot.serverData.name}`, 10_000)
-            ) {
-                // Check the DB for the NPC
-                const npc = await AL.NPCModel.findOne(
-                    {
-                        map: bot.map,
-                        name: "Kane",
-                        serverRegion: bot.serverData.region,
-                        serverIdentifier: bot.serverData.name,
-                    },
-                    {
-                        _id: 0,
-                        map: 1,
-                        x: 1,
-                        y: 1,
-                    },
-                )
-                    .lean()
-                    .exec()
-                if (npc) destinations.push(npc)
+            if (destinations.length === 0 && !this.options.disableCheckDB && AL.Database.connection) {
+                const cacheKey = `${bot.serverData.region}${bot.serverData.name}_${bot.map}`
+                const cached = this.npcCache.get(cacheKey)
+                const now = Date.now()
+                if (cached && now - cached.fetchedAt < 10_000) {
+                    destinations.push(...cached.destinations)
+                } else {
+                    const npcs = await AL.NPCModel.find(
+                        {
+                            map: bot.map,
+                            name: { $in: ["Kane", "Angel"] },
+                            serverIdentifier: bot.serverData.name,
+                            serverRegion: bot.serverData.region,
+                        },
+                        {
+                            _id: 0,
+                            map: 1,
+                            name: 1,
+                            x: 1,
+                            y: 1,
+                        },
+                    )
+                        .lean()
+                        .exec()
+                    const dbDestinations: KiteDestination[] = npcs.map((npc) => ({
+                        id: npc.name,
+                        map: npc.map,
+                        x: npc.x,
+                        y: npc.y,
+                    }))
+                    this.npcCache.set(cacheKey, { destinations: dbDestinations, fetchedAt: now })
+                    destinations.push(...dbDestinations)
+                }
             }
         }
 
         if (destinations.length === 0 && this.options.idlePosition && this.options.idlePosition.map === bot.map) {
-            destinations.push(this.options.idlePosition)
+            destinations.push({
+                id: "idle",
+                map: this.options.idlePosition.map,
+                x: this.options.idlePosition.x,
+                y: this.options.idlePosition.y,
+            })
         }
 
-        if (destinations.length === 0) return // No NPCS or idle position nearby
-        destinations.sort(sortClosestDistance(bot))
-        const destination = destinations[0]
-        const destWithOffset = offsetPositionParty(destination, bot)
+        if (destinations.length === 0) return // No NPCs or idle position nearby
 
-        const monsterDist = AL.Tools.distance(bot, monster)
-        if (monsterDist > bot.range) return // Out of range of monster, move() will handle approaching
+        const destination = selectKiteDestination(destinations, monster, this.lastKiteDestination.get(bot.id))
+        if (!destination) return
+        this.lastKiteDestination.set(bot.id, destination.id)
 
-        const destDist = AL.Tools.distance(bot, destWithOffset)
-        if (destDist <= 25) return // Already at destination
+        const offsetDest = offsetPositionParty(destination, bot)
+        // Strip Player hitbox fields so destination distance is point-based
+        const destPoint = { map: bot.map, x: offsetDest.x, y: offsetDest.y }
 
-        const slack = bot.range - monsterDist
-        if (slack <= 0) return // Monster at max attack range, wait for it to get closer before moving
+        const stopIfOvershooting = async () => {
+            if (!bot.moving) return
+            if (getHitboxDistanceAt(bot, { x: bot.going_x, y: bot.going_y }, monster) <= kiteRange + 1) return
+            if (bot.smartMoving) {
+                await bot.stopSmartMove().catch(suppress_errors)
+                return
+            }
+            await bot
+                .move(bot.x, bot.y, { disableAlreadyThereCheck: true, disableErrorLogs: true, resolveOnStart: true })
+                .catch(suppress_errors)
+        }
 
-        const getWithin = Math.max(0, destDist - slack)
-        bot.smartMove(destWithOffset, {
-            avoidTownWarps: true,
-            costs: AVOID_DOORS_COSTS,
-            getWithin,
-            resolveOnFinalMoveStart: true,
-        }).catch(suppress_errors)
+        if (Math.hypot(bot.x - destPoint.x, bot.y - destPoint.y) <= 25) {
+            await stopIfOvershooting()
+            return
+        }
+
+        const botPos = { map: bot.map, x: bot.x, y: bot.y }
+        let path: IPosition[]
+        if (AL.Pathfinder.canWalkPath(botPos, destPoint)) {
+            path = [botPos, destPoint]
+        } else {
+            try {
+                const fullPath = AL.Pathfinder.getPath(botPos, destPoint, {
+                    avoidTownWarps: true,
+                    speed: bot.speed,
+                })
+                path = []
+                for (const step of fullPath) {
+                    if (step.method !== "move" || step.map !== bot.map) break
+                    path.push({ map: step.map, x: step.x, y: step.y })
+                }
+            } catch {
+                return
+            }
+        }
+
+        const kitePoints = findKitePathPoints(bot, monster, path, kiteRange)
+        if (kitePoints.length === 0) {
+            await stopIfOvershooting()
+            return
+        }
+
+        let targetPoint = kitePoints[0]
+        for (let i = kitePoints.length - 1; i >= 0; i--) {
+            if (AL.Pathfinder.canWalkPath(botPos, kitePoints[i])) {
+                targetPoint = kitePoints[i]
+                break
+            }
+        }
+
+        if (Math.hypot(targetPoint.x - bot.x, targetPoint.y - bot.y) < KITE_MIN_MOVE_DISTANCE) {
+            await stopIfOvershooting()
+            return
+        }
+
+        if (
+            bot.moving &&
+            Math.hypot(bot.going_x - targetPoint.x, bot.going_y - targetPoint.y) < KITE_MIN_MOVE_DISTANCE &&
+            getHitboxDistanceAt(bot, { x: bot.going_x, y: bot.going_y }, monster) <= kiteRange + 1
+        ) {
+            return
+        }
+
+        if (bot.smartMoving) await bot.stopSmartMove().catch(suppress_errors)
+        bot.move(targetPoint.x, targetPoint.y, { disableErrorLogs: true, resolveOnStart: true }).catch(suppress_errors)
     }
 }
 
