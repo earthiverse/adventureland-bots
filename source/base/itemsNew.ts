@@ -223,6 +223,9 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     candycane: {
         exchange: true,
     },
+    candycanesword: {
+        ...SELL_TO_NPC,
+    },
     candypop: {
         exchange: true,
     },
@@ -622,6 +625,10 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: "ponty",
     },
+    jinglebell: {
+        buy: true,
+        buyPrice: "ponty",
+    },
     keepsakependant: {
         buy: true,
         buyPrice: "ponty",
@@ -677,13 +684,19 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buy: true,
         buyPrice: 50_000_000,
     },
+    merry: {
+        ...SELL_TO_NPC,
+    },
     mimicgrin: {
         buy: true,
         buyPrice: "ponty",
     },
-    // mistletoe: {
-    //     exchange: true,
-    // },
+    mistletoe: {
+        exchange: true,
+    },
+    mittens: {
+        ...SELL_TO_NPC,
+    },
     // monstertoken: {
     //     sell: true,
     //     sellPrice: 350_000,
@@ -773,7 +786,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         exchange: true,
     },
     ornamentstaff: {
-        upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
+        ...SELL_TO_NPC,
     },
     paleclaw: {
         buy: true,
