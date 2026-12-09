@@ -11,6 +11,7 @@ import AL, {
     LocateItemsFilters,
     MapName,
     Merchant,
+    MerritReason,
     MonsterName,
     NewMapData,
     Pathfinder,
@@ -124,6 +125,115 @@ export function canSellStackToNpc(itemConfig: ItemConfig, item: Item, bot: Chara
         total += countData.q
     }
     return total - (item.q ?? 1) >= config.sellExcess
+}
+
+export const MERRIT_HOUR_MS = 60 * 60 * 1000
+export const MERRIT_LEAD_MS = 2 * 60 * 1000
+export const MERRIT_MAX_WAIT_MS = 5 * 60 * 1000
+export const MERRIT_POLL_INTERVAL_MS = 3_000
+export const MERRIT_NPC_CLEARANCE = 42
+export const MERRIT_PLAYER_CLEARANCE = 22
+export const MERRIT_MAX_RELOCATIONS = 3
+export const MERRIT_RELOCATE_REASONS = ["stand_close", "stand_front", "npc", "area", "unreachable"] as const
+export const MERRIT_STAND_ITEMS: ItemName[] = ["stand0", "stand1", "computer", "supercomputer"]
+export const MERRIT_SQUARE_CENTER: IPosition = { in: "main", map: "main", x: 120, y: 72 }
+
+export function hasSpaceForMarketParcel(bot: Merchant): boolean {
+    if (bot.esize > 0) return true
+
+    const stackLimit = bot.G.items.marketparcel?.s
+    const maxStack = typeof stackLimit === "number" ? stackLimit : 9999
+
+    for (const item of bot.items) {
+        if (!item || item.name !== "marketparcel") continue
+        if (item.l || item.v || item.p) continue
+        if (item.ps && item.ps.length > 0) continue
+        if ("b" in item && item.b) continue
+        if ("acl" in item && item.acl) continue
+        if ((item.q ?? 1) < maxStack) return true
+    }
+
+    return false
+}
+
+export function hasValidMerritListing(bot: Merchant): boolean {
+    for (const [slot, item] of Object.entries(bot.slots ?? {})) {
+        if (!/^trade\d+$/.test(slot) || !item) continue
+        if (!bot.G.items[item.name] || item.name === "placeholder") continue
+        if (item.l || item.v) continue
+        if ("acl" in item && Boolean(item.acl)) continue
+        if ("giveaway" in item && item.giveaway !== undefined) continue
+        if ("want" in item && Boolean(item.want)) continue
+        if (!("price" in item) || typeof item.price !== "number" || !Number.isFinite(item.price) || item.price <= 0) {
+            continue
+        }
+        if (item.q !== undefined && item.q <= 0) continue
+        if ("b" in item && item.b && bot.gold < item.price) continue
+        return true
+    }
+
+    return false
+}
+
+export function isMerritCooldownReady(bot: Merchant, now = Date.now(), leadMs = MERRIT_LEAD_MS): boolean {
+    if (!bot.merrit) return true
+    if (bot.merrit.last && now < bot.merrit.last.at + MERRIT_HOUR_MS - leadMs) return false
+
+    const hasCooldownReason = (bot.merrit.reasons ?? []).some((reason) => reason.code === "cooldown")
+    if (hasCooldownReason && bot.merrit.next_at > 0 && now < bot.merrit.next_at - leadMs) {
+        return false
+    }
+
+    return true
+}
+
+export function isMerritSpotClear(bot: Merchant, position: IPosition, avoidPositions: IPosition[] = []): boolean {
+    if (position.map && position.map !== "main") return false
+
+    for (const avoid of avoidPositions) {
+        if (Math.hypot(position.x - avoid.x, position.y - avoid.y) <= MERRIT_PLAYER_CLEARANCE) {
+            return false
+        }
+    }
+
+    for (const mapNpc of bot.G.maps.main?.npcs ?? []) {
+        if ("loop" in mapNpc && mapNpc.loop) continue
+        const def = bot.G.npcs?.[mapNpc.id]
+        if (def?.role === "citizen" || (def && "moving" in def && Boolean(def.moving))) continue
+
+        if (mapNpc.position && Math.hypot(position.x - mapNpc.position[0], position.y - mapNpc.position[1]) <= MERRIT_NPC_CLEARANCE) {
+            return false
+        }
+        for (const pos of mapNpc.positions ?? []) {
+            if (Math.hypot(position.x - pos[0], position.y - pos[1]) <= MERRIT_NPC_CLEARANCE) {
+                return false
+            }
+        }
+    }
+
+    for (const other of bot.players.values()) {
+        if (other.map !== "main" || (other.in && other.in !== "main")) continue
+        if (other.isNPC()) {
+            const def = other.npc ? bot.G.npcs?.[other.npc] : undefined
+            if (def?.role === "citizen" || (def && "moving" in def && Boolean(def.moving))) continue
+            if (Math.hypot(position.x - other.x, position.y - other.y) <= MERRIT_NPC_CLEARANCE) {
+                return false
+            }
+            continue
+        }
+        if (Math.hypot(position.x - other.x, position.y - other.y) <= MERRIT_PLAYER_CLEARANCE) {
+            return false
+        }
+    }
+
+    return true
+}
+
+function hasMerritReason(reasons: MerritReason[] | undefined, codes: readonly string[]): boolean {
+    return (reasons ?? []).some((reason) => {
+        const code: string = reason.code
+        return codes.includes(code)
+    })
 }
 
 export type MerchantMoveStrategyOptions = {
@@ -3179,44 +3289,120 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
     }
 
     protected async tryForMerritBonus(bot: Merchant): Promise<void> {
-        const shouldTry = (): boolean => {
-            if (!bot.merrit?.last) return true // No info, we should try
-            return Date.now() - bot.merrit.last.at > 58 * 60 * 1000 // 58 minutes since last bonus
+        if (bot.rip) return
+        if (bot.server?.gameplay === "hardcore" || bot.server?.gameplay === "test" || bot.serverData.name === "HARDCORE") {
+            return
         }
+        if (!bot.stand && !bot.hasItem(MERRIT_STAND_ITEMS)) return
+        if (!hasSpaceForMarketParcel(bot)) return
+        if (!isMerritCooldownReady(bot)) return
 
-        if (!shouldTry()) return
+        // Move to the main square before sampling spots so live players and seasonal NPCs are visible
+        if (bot.map !== "main" || bot.in !== "main" || Tools.distance(bot, MERRIT_SQUARE_CENTER) > 250) {
+            await bot.smartMove(MERRIT_SQUARE_CENTER, { getWithin: 150 })
+        }
+        if (bot.map !== "main" || bot.in !== "main") return
 
-        // Move somewhere Merrit patrols
         const xMin = 0 // -240
         const xMax = 240
         const yMin = 0 // -120
         const yMax = 144
 
-        const findASpot = (): IPosition | undefined => {
+        const findSpot = (blockedPositions: IPosition[]): IPosition | undefined => {
             for (let i = 0; i < 100; i++) {
                 const x = Math.floor(Math.random() * (xMax - xMin + 1)) + xMin
                 const y = Math.floor(Math.random() * (yMax - yMin + 1)) + yMin
                 if (!Pathfinder.canStand({ map: "main", x, y })) continue
-                if (bot.getPlayer({ isNPC: false, withinRange: 20, withinRangeOf: { map: "main", x, y } })) continue
-                return { map: "main", x, y }
+                if (!isMerritSpotClear(bot, { map: "main", x, y }, blockedPositions)) continue
+                return { in: "main", map: "main", x, y }
             }
             return undefined
         }
 
-        const spot = findASpot()
+        const avoidPositions: IPosition[] = []
+        const spot = findSpot(avoidPositions)
         if (!spot) return
+
         await bot.smartMove(spot)
 
-        // Open the stand
-        await bot.openMerchantStand()
+        try {
+            let initialReceiptId = bot.merrit?.last?.id
+            let statusBeforeOpen = bot.merrit
+            let relocations = 0
+            let hasAttemptedRelist = false
 
-        // Wait for Merrit for up to 3 minutes
-        for (let i = 0; i < 60; i++) {
-            if (!shouldTry()) break
-            await sleep(3000)
+            await bot.openMerchantStand()
+
+            if (!hasValidMerritListing(bot)) {
+                hasAttemptedRelist = true
+                await this.listForSale(bot)
+                if (!hasValidMerritListing(bot)) return
+            }
+
+            let deadline = Date.now() + MERRIT_MAX_WAIT_MS
+            while (Date.now() < deadline) {
+                if (bot.rip || !hasSpaceForMarketParcel(bot)) break
+                if (initialReceiptId !== undefined && bot.merrit?.last?.id && bot.merrit.last.id !== initialReceiptId) {
+                    break
+                }
+
+                if (bot.merrit && bot.merrit !== statusBeforeOpen) {
+                    const reasons = bot.merrit.reasons ?? []
+                    const cooldownReason = reasons.find((reason) => reason.code === "cooldown")
+                    if (
+                        !isMerritCooldownReady(bot) ||
+                        (cooldownReason?.remaining_ms !== undefined && cooldownReason.remaining_ms > MERRIT_LEAD_MS)
+                    ) {
+                        break
+                    }
+
+                    if (initialReceiptId === undefined && bot.merrit.last?.id) {
+                        initialReceiptId = bot.merrit.last.id
+                    }
+
+                    if (hasMerritReason(reasons, ["inventory"])) break
+
+                    if (hasMerritReason(reasons, ["listing"])) {
+                        if (!hasAttemptedRelist) {
+                            hasAttemptedRelist = true
+                            await this.listForSale(bot)
+                            if (!hasValidMerritListing(bot)) break
+                            statusBeforeOpen = bot.merrit
+                        } else if (!hasValidMerritListing(bot)) {
+                            break
+                        }
+                    }
+
+                    if (hasMerritReason(reasons, MERRIT_RELOCATE_REASONS)) {
+                        if (relocations >= MERRIT_MAX_RELOCATIONS) break
+                        relocations += 1
+                        avoidPositions.push({ map: "main", x: bot.x, y: bot.y })
+                        if (bot.stand) await bot.closeMerchantStand()
+
+                        const nextSpot = findSpot(avoidPositions)
+                        if (!nextSpot) break
+                        await bot.smartMove(nextSpot)
+
+                        statusBeforeOpen = bot.merrit
+                        await bot.openMerchantStand()
+                        deadline = Date.now() + MERRIT_MAX_WAIT_MS
+                        continue
+                    }
+
+                    if (hasMerritReason(reasons, ["closed"]) && !bot.stand) {
+                        statusBeforeOpen = bot.merrit
+                        await bot.openMerchantStand()
+                        continue
+                    }
+                }
+
+                await sleep(MERRIT_POLL_INTERVAL_MS)
+            }
+        } finally {
+            if (bot.stand) {
+                await bot.closeMerchantStand().catch(console.error)
+            }
         }
-
-        await bot.closeMerchantStand()
     }
 
     protected async goCheckMiniBosses(bot: Merchant): Promise<void> {

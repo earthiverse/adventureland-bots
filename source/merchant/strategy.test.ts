@@ -1,26 +1,64 @@
 import { jest } from "@jest/globals"
-import { type GData, type IPosition, Item, Merchant } from "alclient"
+import {
+    type GData,
+    type IPosition,
+    Item,
+    type MapName,
+    Merchant,
+    type MerritReason,
+    type NPCName,
+    Pathfinder,
+    Player,
+    type ServerData,
+} from "alclient"
 import { setLastCheck } from "../base/general.js"
 import { DEFAULT_ITEM_CONFIG, type ItemCounts, type LevelCounts } from "../base/itemsNew.js"
 import { mainFishingSpot, miningSpot } from "../base/locations.js"
-import { NewMerchantStrategy, canSellStackToNpc, cloneItemCounts, decrementItemCount } from "./strategy.js"
+import {
+    MERRIT_SQUARE_CENTER,
+    NewMerchantStrategy,
+    canSellStackToNpc,
+    cloneItemCounts,
+    decrementItemCount,
+    hasSpaceForMarketParcel,
+    hasValidMerritListing,
+    isMerritCooldownReady,
+    isMerritSpotClear,
+} from "./strategy.js"
 
 const testG = {
+    classes: {
+        merchant: { damage_type: "physical" },
+    },
     items: {
         bowofthedead: { g: 228_000, type: "weapon", upgrade: { attack: 6.4 } },
         broom: { g: 128, type: "weapon", upgrade: { speed: 1 }, wtype: "staff" },
+        marketparcel: { g: 100, s: 9999, type: "gem" },
         pickaxe: { g: 2_000, type: "tool", wtype: "pickaxe" },
         pumpkinspice: { g: 200, s: 9999, type: "elixir" },
         rod: { g: 2_000, type: "tool", wtype: "rod" },
         smoke: { g: 20, s: 100, type: "throw" },
+        stand0: { g: 10_000, stand: "stand0", type: "stand" },
         throwingstars: { g: 72_000, type: "weapon", upgrade: { attack: 2.5 } },
     },
     maps: {
-        main: { safe: true },
+        main: {
+            npcs: [
+                { id: "secondhands", position: [106, -47] },
+                { id: "citizen22", position: [0, 0] },
+                { id: "bean", position: [74, -34] },
+            ],
+            safe: true,
+        },
         tunnel: { safe: true },
     },
     multipliers: {
         buy_to_sell: 0.6,
+    },
+    npcs: {
+        bean: { moving: true, role: "events" },
+        citizen22: { role: "citizen" },
+        secondhands: { role: "secondhands" },
     },
     skills: {
         fishing: { class: ["merchant"], cooldown: 2_880_000, level: 1, mp: 120, wtype: "rod" },
@@ -249,6 +287,404 @@ test("does not interrupt an active fishing cast when equipping broom", async () 
         expect(equipSpy).not.toHaveBeenCalled()
         expect(merchant.slots.mainhand?.name).toBe("rod")
     } finally {
+        nowSpy.mockRestore()
+    }
+})
+
+function makeTestPlayer(
+    id: string,
+    x: number,
+    y: number,
+    options: { in?: string; map?: MapName; npc?: NPCName } = {},
+): Player {
+    return new Player(
+        {
+            armor: 0,
+            c: {},
+            cid: 1,
+            ctype: "merchant",
+            cx: {},
+            hp: 1000,
+            id,
+            level: 1,
+            max_hp: 1000,
+            npc: options.npc,
+            owner: "",
+            q: {},
+            s: {},
+            skin: "",
+            speed: 50,
+            x,
+            y,
+        },
+        options.map ?? "main",
+        options.in ?? "main",
+        testG,
+    )
+}
+
+type MerritTestSetup = {
+    merchant: Merchant
+    strategy: NewMerchantStrategy
+    moves: IPosition[]
+    openStandSpy: jest.SpiedFunction<Merchant["openMerchantStand"]>
+    closeStandSpy: jest.SpiedFunction<Merchant["closeMerchantStand"]>
+}
+
+function setupMerritMerchant(
+    id: string,
+    fixedNow: number,
+    customServerData: ServerData = serverData,
+): MerritTestSetup {
+    const merchant = new Merchant("", "", "", testG, customServerData)
+    merchant.id = id
+    merchant.name = id
+    merchant.level = 80
+    merchant.mp = 500
+    merchant.map = "main"
+    merchant.in = "main"
+    merchant.x = MERRIT_SQUARE_CENTER.x
+    merchant.y = MERRIT_SQUARE_CENTER.y
+    merchant.rip = false
+    merchant.esize = 5
+    merchant.isize = 42
+    merchant.gold = 100_000
+    merchant.c = {}
+    merchant.s = {}
+    merchant.S = {}
+    merchant.server = {
+        S: {},
+        gameplay: "normal",
+        in: "main",
+        info: {},
+        map: "main",
+        name: customServerData.name,
+        pvp: false,
+        region: customServerData.region,
+        x: 0,
+        y: 0,
+    }
+    merchant.items = [{ name: "stand0" }]
+    merchant.slots = {
+        trade1: { name: "pumpkinspice", price: 500, q: 1, rid: "r1" },
+    } as Merchant["slots"]
+    merchant.nextSkill.set("fishing", new Date(fixedNow + 60_000))
+    merchant.nextSkill.set("mining", new Date(fixedNow + 60_000))
+    setLastCheck(`${id}_banking`, fixedNow)
+
+    const moves: IPosition[] = []
+    jest.spyOn(merchant, "smartMove").mockImplementation(async (to) => {
+        const target = to as IPosition
+        moves.push(target)
+        merchant.map = target.map ?? merchant.map
+        merchant.in = target.in ?? merchant.in
+        merchant.x = target.x
+        merchant.y = target.y
+        return Promise.resolve(target)
+    })
+    const openStandSpy = jest.spyOn(merchant, "openMerchantStand").mockImplementation(async () => {
+        merchant.stand = "stand0"
+        return Promise.resolve()
+    })
+    const closeStandSpy = jest.spyOn(merchant, "closeMerchantStand").mockImplementation(async () => {
+        merchant.stand = false
+        return Promise.resolve()
+    })
+
+    const strategy = new NewMerchantStrategy({
+        contexts: [],
+        defaultPosition: { map: "main", x: 0, y: 0 },
+        goldToHold: 100_000,
+        itemConfig: {},
+    })
+
+    return { closeStandSpy, merchant, moves, openStandSpy, strategy }
+}
+
+test("checks inventory space and stackability for marketparcel", () => {
+    const merchant = makeMerchant()
+    merchant.esize = 1
+    merchant.items = []
+    expect(hasSpaceForMarketParcel(merchant)).toBe(true)
+
+    // Full inventory without any parcel cannot accept a new parcel
+    merchant.esize = 0
+    expect(hasSpaceForMarketParcel(merchant)).toBe(false)
+
+    // Locked, PvP, or full-stack parcels cannot receive another parcel
+    merchant.items = [
+        { l: "l", name: "marketparcel", q: 1 },
+        { name: "marketparcel", q: 1, v: "2026-12-10T00:00:00Z" },
+        { name: "marketparcel", q: 9999 },
+    ]
+    expect(hasSpaceForMarketParcel(merchant)).toBe(false)
+
+    // An unlocked non-PvP partial stack allows stacking when esize is 0
+    merchant.items.push({ name: "marketparcel", q: 5 })
+    expect(hasSpaceForMarketParcel(merchant)).toBe(true)
+})
+
+test("validates trade slot listings for Merrit", () => {
+    const merchant = makeMerchant()
+    merchant.gold = 100
+    merchant.slots = {} as Merchant["slots"]
+    expect(hasValidMerritListing(merchant)).toBe(false)
+
+    // Placeholders, giveaways, locked items, and underfunded buy orders do not qualify
+    merchant.slots = {
+        trade1: { name: "placeholder", price: 100, rid: "r1" },
+        trade2: { giveaway: 10, name: "smoke", price: 100, q: 1, rid: "r2" },
+        trade3: { l: "l", name: "smoke", price: 100, q: 1, rid: "r3" },
+        trade4: { b: true, name: "smoke", price: 500, q: 1, rid: "r4" },
+    } as Merchant["slots"]
+    expect(hasValidMerritListing(merchant)).toBe(false)
+
+    // Funded buy order qualifies
+    merchant.gold = 500
+    expect(hasValidMerritListing(merchant)).toBe(true)
+
+    // Regular sell listing qualifies regardless of gold
+    merchant.gold = 0
+    merchant.slots = {
+        trade1: { name: "smoke", price: 100, q: 1, rid: "r5" },
+    } as Merchant["slots"]
+    expect(hasValidMerritListing(merchant)).toBe(true)
+})
+
+test("respects character receipt and account cooldown in Merrit readiness", () => {
+    const fixedNow = 1_700_000_000_000
+    const merchant = makeMerchant()
+
+    // No merrit data yet means we should check
+    expect(isMerritCooldownReady(merchant, fixedNow)).toBe(true)
+
+    // Character receipt within 58 minutes is not ready
+    merchant.merrit = {
+        last: {
+            at: fixedNow - 57 * 60 * 1000,
+            character: "mer",
+            id: "r1",
+            item: "marketparcel",
+            name: "mer",
+            quantity: 1,
+            reason: "ok",
+            shells: 0,
+        },
+        next_at: fixedNow + 3 * 60 * 1000,
+        reasons: [],
+        server_now: fixedNow,
+    }
+    expect(isMerritCooldownReady(merchant, fixedNow)).toBe(false)
+
+    // Character receipt older than 58 minutes is ready
+    merchant.merrit.last = {
+        ...merchant.merrit.last,
+        at: fixedNow - 59 * 60 * 1000,
+    }
+    expect(isMerritCooldownReady(merchant, fixedNow)).toBe(true)
+
+    // Account-wide cooldown on another character blocks even when last is null
+    merchant.merrit = {
+        last: null,
+        next_at: fixedNow + 30 * 60 * 1000,
+        reasons: [{ code: "cooldown", remaining_ms: 30 * 60 * 1000 }],
+        server_now: fixedNow,
+    }
+    expect(isMerritCooldownReady(merchant, fixedNow)).toBe(false)
+
+    // Account-wide cooldown within the 2-minute settle lead is ready
+    merchant.merrit.next_at = fixedNow + 90 * 1000
+    expect(isMerritCooldownReady(merchant, fixedNow)).toBe(true)
+})
+
+test("enforces NPC and player clearances when selecting Merrit spots", () => {
+    const merchant = makeMerchant()
+
+    // Rejects spots within 42px of stationary NPC secondhands at (106, -47)
+    expect(isMerritSpotClear(merchant, { map: "main", x: 106, y: -10 })).toBe(false)
+
+    // Allows spots near citizen22 (0, 0) and moving NPC bean (74, -34)
+    expect(isMerritSpotClear(merchant, { map: "main", x: 10, y: 10 })).toBe(true)
+    expect(isMerritSpotClear(merchant, { map: "main", x: 74, y: 0 })).toBe(true)
+
+    // Rejects spots within 22px of another player on main, ignores other maps
+    merchant.players.set("otherMain", makeTestPlayer("otherMain", 150, 80, { map: "main" }))
+    merchant.players.set("otherBank", makeTestPlayer("otherBank", 200, 80, { map: "bank" }))
+    expect(isMerritSpotClear(merchant, { map: "main", x: 160, y: 80 })).toBe(false)
+    expect(isMerritSpotClear(merchant, { map: "main", x: 200, y: 80 })).toBe(true)
+})
+
+test("skips Merrit on hardcore servers and when inventory has no parcel space", async () => {
+    const fixedNow = 1_700_000_000_000
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(fixedNow)
+    const canStandSpy = jest.spyOn(Pathfinder, "canStand").mockReturnValue(true)
+    try {
+        const hardcore = setupMerritMerchant("mer_hardcore", fixedNow, {
+            ...serverData,
+            name: "HARDCORE",
+        })
+        await hardcore.strategy.loops.get("move")?.fn(hardcore.merchant)
+        expect(hardcore.openStandSpy).not.toHaveBeenCalled()
+
+        const fullBag = setupMerritMerchant("mer_fullbag", fixedNow)
+        fullBag.merchant.esize = 0
+        await fullBag.strategy.loops.get("move")?.fn(fullBag.merchant)
+        expect(fullBag.openStandSpy).not.toHaveBeenCalled()
+    } finally {
+        canStandSpy.mockRestore()
+        nowSpy.mockRestore()
+    }
+})
+
+test("moves to main square before picking a spot when starting on another map", async () => {
+    const fixedNow = 1_700_000_000_000
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(fixedNow)
+    const canStandSpy = jest.spyOn(Pathfinder, "canStand").mockReturnValue(true)
+    try {
+        const { merchant, moves, openStandSpy, strategy } = setupMerritMerchant("mer_travel", fixedNow)
+        merchant.map = "bank"
+        merchant.in = "bank"
+        merchant.x = 0
+        merchant.y = 0
+
+        let arrivedOnMain = false
+        jest.spyOn(merchant, "smartMove").mockImplementation(async (to) => {
+            const target = to as IPosition
+            moves.push(target)
+            merchant.map = target.map ?? merchant.map
+            merchant.in = target.in ?? merchant.in
+            merchant.x = target.x
+            merchant.y = target.y
+            if (!arrivedOnMain && merchant.map === "main") {
+                arrivedOnMain = true
+                // Populate a nearby player once the merchant enters main
+                merchant.players.set("blocker", makeTestPlayer("blocker", 120, 72))
+            }
+            return Promise.resolve(target)
+        })
+
+        openStandSpy.mockImplementation(async () => {
+            merchant.stand = "stand0"
+            merchant.merrit = {
+                last: null,
+                next_at: fixedNow + 1_800_000,
+                reasons: [{ code: "cooldown", remaining_ms: 1_800_000 }],
+                server_now: fixedNow,
+            }
+            return Promise.resolve()
+        })
+
+        await strategy.loops.get("move")?.fn(merchant)
+
+        // First move goes to the main square before choosing a stand spot
+        expect(moves[0]).toEqual(MERRIT_SQUARE_CENTER)
+        expect(Math.hypot(moves[1].x - 120, moves[1].y - 72)).toBeGreaterThan(22)
+        expect(openStandSpy).toHaveBeenCalledTimes(1)
+    } finally {
+        canStandSpy.mockRestore()
+        nowSpy.mockRestore()
+    }
+})
+
+test("lists items after opening stand and exits early if still unlisted", async () => {
+    const fixedNow = 1_700_000_000_000
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(fixedNow)
+    const canStandSpy = jest.spyOn(Pathfinder, "canStand").mockReturnValue(true)
+    try {
+        const { closeStandSpy, merchant, openStandSpy, strategy } = setupMerritMerchant("mer_unlisted", fixedNow)
+        merchant.slots = {} as Merchant["slots"]
+
+        await strategy.loops.get("move")?.fn(merchant)
+
+        expect(openStandSpy).toHaveBeenCalledTimes(1)
+        expect(closeStandSpy).toHaveBeenCalledTimes(1)
+        expect(merchant.stand).toBe(false)
+    } finally {
+        canStandSpy.mockRestore()
+        nowSpy.mockRestore()
+    }
+})
+
+test("relocates on stand_close and finishes once a new receipt arrives", async () => {
+    const fixedNow = 1_700_000_000_000
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(fixedNow)
+    const canStandSpy = jest.spyOn(Pathfinder, "canStand").mockReturnValue(true)
+    try {
+        const { closeStandSpy, merchant, moves, openStandSpy, strategy } = setupMerritMerchant("mer_relocate", fixedNow)
+        const oldReceipt = {
+            at: fixedNow - 59 * 60 * 1000,
+            character: "mer_relocate",
+            id: "old_receipt",
+            item: "marketparcel" as const,
+            name: "mer_relocate",
+            quantity: 1,
+            reason: "ok",
+            shells: 0,
+        }
+        merchant.merrit = {
+            last: oldReceipt,
+            next_at: fixedNow,
+            reasons: [],
+            server_now: fixedNow,
+        }
+
+        let openCount = 0
+        openStandSpy.mockImplementation(async () => {
+            openCount += 1
+            merchant.stand = "stand0"
+            if (openCount === 1) {
+                merchant.merrit = {
+                    last: oldReceipt,
+                    next_at: fixedNow,
+                    reasons: [{ code: "stand_close" as MerritReason["code"] }],
+                    server_now: fixedNow,
+                }
+            } else {
+                merchant.merrit = {
+                    last: { ...oldReceipt, at: fixedNow, id: "new_receipt" },
+                    next_at: fixedNow + 3_600_000,
+                    reasons: [{ code: "cooldown" }],
+                    server_now: fixedNow,
+                }
+            }
+            return Promise.resolve()
+        })
+
+        await strategy.loops.get("move")?.fn(merchant)
+
+        expect(openStandSpy).toHaveBeenCalledTimes(2)
+        expect(closeStandSpy).toHaveBeenCalledTimes(2)
+        expect(Math.hypot(moves[1].x - moves[0].x, moves[1].y - moves[0].y)).toBeGreaterThan(22)
+    } finally {
+        canStandSpy.mockRestore()
+        nowSpy.mockRestore()
+    }
+})
+
+test("aborts when status reports an account-wide cooldown", async () => {
+    const fixedNow = 1_700_000_000_000
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(fixedNow)
+    const canStandSpy = jest.spyOn(Pathfinder, "canStand").mockReturnValue(true)
+    try {
+        const { closeStandSpy, merchant, openStandSpy, strategy } = setupMerritMerchant("mer_cooldown", fixedNow)
+        openStandSpy.mockImplementation(async () => {
+            merchant.stand = "stand0"
+            merchant.merrit = {
+                last: null,
+                next_at: fixedNow + 20 * 60 * 1000,
+                reasons: [{ code: "cooldown", remaining_ms: 20 * 60 * 1000 }],
+                server_now: fixedNow,
+            }
+            return Promise.resolve()
+        })
+
+        await strategy.loops.get("move")?.fn(merchant)
+
+        expect(openStandSpy).toHaveBeenCalledTimes(1)
+        expect(closeStandSpy).toHaveBeenCalledTimes(1)
+        expect(merchant.stand).toBe(false)
+    } finally {
+        canStandSpy.mockRestore()
         nowSpy.mockRestore()
     }
 })
