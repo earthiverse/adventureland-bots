@@ -6,6 +6,7 @@ import {
     type ItemCounts,
     type LevelCounts,
     OWNER_ITEM_COUNTS,
+    adjustItemConfig,
     getOwnedItemCount,
     increaseCount,
     wantToBuyFromPlayer,
@@ -14,11 +15,12 @@ import { getPlayerPurchaseQuantity, shouldBuyFromPonty } from "./buy.js"
 
 const testG = {
     items: {
-        fury: { g: 6_400_000, grades: [0, 0, 10, 12], type: "helmet", upgrade: { armor: 1.5 } },
-        hpot1: { g: 100, s: 9999, type: "pot" },
-        jacko: { compound: { rpiercing: 15 }, g: 96_000, grades: [2, 4, 6, 7], type: "orb" },
-        offeringp: { g: 480_000, s: 9999, type: "material" },
-        "5bucks": { cash: 1, g: 50_000_000, type: "material" },
+        fury: { g: 6_400_000, grades: [0, 0, 10, 12], name: "Fury", type: "helmet", upgrade: { armor: 1.5 } },
+        hpot1: { g: 100, name: "HP Potion", s: 9999, type: "pot" },
+        jacko: { compound: { rpiercing: 15 }, g: 96_000, grades: [2, 4, 6, 7], name: "Jacko", type: "orb" },
+        offeringp: { g: 480_000, name: "Primordial Essence", s: 9999, type: "material" },
+        seashell: { e: 20, g: 800, name: "Seashell", s: 9999, type: "quest" },
+        "5bucks": { cash: 1, g: 50_000_000, name: "5 Bucks", type: "material" },
     },
     multipliers: {
         buy_to_sell: 0.6,
@@ -172,4 +174,24 @@ test("getOwnedItemCount combines live bots safely and increaseCount tracks reser
 
 test("DEFAULT_ITEM_CONFIG caps offeringp at 1000", () => {
     expect(DEFAULT_ITEM_CONFIG.offeringp?.buyMax).toBe(1000)
+})
+
+test("buy: false opts seashell out of adjustItemConfig auto-buying while keeping exchange", async () => {
+    expect(DEFAULT_ITEM_CONFIG.seashell?.buy).toBe(false)
+    expect(DEFAULT_ITEM_CONFIG.seashell?.exchange).toBe(true)
+
+    const config: ItemConfig = {
+        seashell: { buy: false, exchange: true },
+    }
+    await adjustItemConfig(config, testG)
+
+    expect(config.seashell?.buy).toBe(false)
+    expect(config.seashell?.buyPrice).toBeUndefined()
+
+    const merchant = makeMerchant(1_000_000)
+    const listing = new TradeItem({ name: "seashell", price: 1_600, q: 100, rid: "r5" }, testG)
+    const pontySeashell: ItemDataTrade = { name: "seashell", price: 0, q: 10, rid: "p7" }
+
+    expect(getPlayerPurchaseQuantity(config, listing, merchant, false, testG)).toBe(0)
+    expect(shouldBuyFromPonty(config, pontySeashell, merchant, testG)).toBe(false)
 })

@@ -1,11 +1,11 @@
-import AL, { Character, CharacterType, Item, ItemData, ItemName, NPCName } from "alclient"
+import AL, { Character, CharacterType, type GData, Item, ItemData, ItemName, NPCName } from "alclient"
 import { TradeItem } from "alclient/build/TradeItem.js"
 import { checkOnlyEveryMS } from "./general.js"
 
 // TODO: Figure out how to require buy_price if buy is set
 export type BuyConfig = {
-    /** If set, we should try to buy it from other players or NPCs */
-    buy?: true
+    /** If true, try to buy from other players or Ponty; set to false to opt out of adjustItemConfig auto-buying */
+    buy?: boolean
     /** If set, we should list it to buy on our stand */
     list?: true
     /**
@@ -409,7 +409,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     },
     exoarm: {
         buy: true,
-        buyPrice: 250_000_000,
+        buyPrice: 100_000_000,
     },
     fallen: {
         buy: true,
@@ -899,6 +899,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buyPrice: 64_000_000,
     },
     seashell: {
+        buy: false,
         exchange: true,
     },
     shoes: {
@@ -984,7 +985,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     },
     starkillers: {
         buy: true,
-        buyPrice: 250_000_000,
+        buyPrice: 50_000_000,
     },
     stick: {
         // We can craft sticks at level 9
@@ -1020,7 +1021,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     },
     supermittens: {
         buy: true,
-        buyPrice: 100_000_000,
+        buyPrice: 50_000_000,
     },
     swifty: {
         ...SELL_TO_NPC,
@@ -1435,13 +1436,13 @@ export function wantToUpgrade(item: Item, itemConfig: CombinedConfig, itemCounts
 /**
  * Programatically adds some additional items to buy
  */
-export async function adjustItemConfig(itemConfig: ItemConfig) {
-    for (const iN in AL.Game.G.items) {
+export async function adjustItemConfig(itemConfig: ItemConfig, g: GData = AL.Game.G) {
+    for (const iN in g.items) {
         const itemName = iN as ItemName
-        const gItem = AL.Game.G.items[itemName]
+        const gItem = g.items[itemName]
         let config = itemConfig[itemName]
 
-        if (config && (config.buy || config.sell)) continue // Buy (or sell) is already set, don't change it
+        if (config && (config.buy !== undefined || config.sell)) continue // Buy (or sell) is already set, don't change it
 
         if (!config) config = {}
 
