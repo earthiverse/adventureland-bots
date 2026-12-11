@@ -55,6 +55,7 @@ import {
 import { checkOnlyEveryMS, setLastCheck, sleep } from "../base/general.js"
 import { IndexesToCompoundOrUpgrade, getItemsToCompoundOrUpgrade, withdrawItemFromBank } from "../base/items.js"
 import {
+    type CombinedConfig,
     DEFAULT_ITEM_CONFIG,
     ItemConfig,
     type ItemCounts,
@@ -125,6 +126,45 @@ export function canSellStackToNpc(itemConfig: ItemConfig, item: Item, bot: Chara
         total += countData.q
     }
     return total - (item.q ?? 1) >= config.sellExcess
+}
+
+/**
+ * Finds bank slots to withdraw so the merchant holds 3 upgrade-eligible copies to compound.
+ */
+export function findBankSlotsToCompound(
+    bot: Pick<Merchant, "G" | "getBankItems" | "getItems">,
+    itemName: ItemName,
+    itemLevel: number,
+    itemConfig: CombinedConfig | undefined,
+    itemCounts: ItemCounts,
+): [BankPackName, number][] {
+    const canUpgradePlain = wantToUpgrade(new Item({ name: itemName, level: itemLevel }, bot.G), itemConfig, itemCounts)
+    const canUpgradeTitled =
+        canUpgradePlain ||
+        wantToUpgrade(new Item({ name: itemName, level: itemLevel, p: "shiny" }, bot.G), itemConfig, itemCounts)
+    if (!canUpgradeTitled) return []
+
+    let numHave = 0
+    for (const [, invItem] of bot.getItems()) {
+        if (invItem.name !== itemName) continue
+        if (invItem.level !== itemLevel) continue
+        if (!wantToUpgrade(invItem, itemConfig, itemCounts)) continue
+        numHave += 1
+    }
+    if (numHave >= 3) return []
+
+    const bankSlots: [BankPackName, number][] = []
+    for (const [packName, packItems] of bot.getBankItems()) {
+        for (const [packSlot, packItem] of packItems) {
+            if (packItem.name !== itemName) continue
+            if (packItem.level !== itemLevel) continue
+            if (!wantToUpgrade(packItem, itemConfig, itemCounts)) continue
+            bankSlots.push([packName, packSlot])
+            if (bankSlots.length + numHave >= 3) return bankSlots
+        }
+    }
+
+    return []
 }
 
 export const MERRIT_HOUR_MS = 60 * 60 * 1000
@@ -2038,35 +2078,13 @@ export class NewMerchantStrategy implements Strategy<Merchant> {
                 const itemConfig = this.options.itemConfig[itemName]
                 countSearch: for (const [itemLevel, countData] of levelCounts) {
                     if (countData.inventorySpaces < 3) continue // We don't have enough to compound
-                    if (
-                        !wantToUpgrade(
-                            new Item({ name: itemName, level: itemLevel }, AL.Game.G),
-                            itemConfig,
-                            itemCounts,
-                        )
-                    )
-                        continue // We don't want to upgrade it at this level
+                    const bankSlots = findBankSlotsToCompound(bot, itemName, itemLevel, itemConfig, itemCounts)
+                    if (bankSlots.length === 0) continue
 
-                    // Withdraw if we have enough to compound
-                    const numHave = bot.countItem(itemName, bot.items, { level: itemLevel, locked: false })
-                    if (numHave < 3) {
-                        const bankSlots: [BankPackName, number][] = []
-                        bankSearch: for (const [packName, packItems] of bot.getBankItems()) {
-                            for (const [packSlot, packItem] of packItems) {
-                                if (packItem.name !== itemName) continue // Wrong item
-                                if (packItem.level !== itemLevel) continue // Wrong level
-                                if (!wantToUpgrade(packItem, itemConfig, itemCounts)) continue // Something is special with this one
-                                bankSlots.push([packName, packSlot])
-                                if (bankSlots.length + numHave >= 3) break bankSearch
-                            }
-                        }
-                        if (numHave + bankSlots.length >= 3) {
-                            for (let num = 0; num < 3 - numHave; num++) {
-                                await goAndWithdrawItem(bot, bankSlots[num][0], bankSlots[num][1])
-                            }
-                            break countSearch
-                        }
+                    for (const [packName, packSlot] of bankSlots) {
+                        await goAndWithdrawItem(bot, packName, packSlot)
                     }
+                    break countSearch
                 }
 
                 if (bot.esize < 4) break // Not enough space remaining

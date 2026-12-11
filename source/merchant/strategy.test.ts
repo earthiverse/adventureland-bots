@@ -20,6 +20,7 @@ import {
     canSellStackToNpc,
     cloneItemCounts,
     decrementItemCount,
+    findBankSlotsToCompound,
     hasSpaceForMarketParcel,
     hasValidMerritListing,
     isMerritCooldownReady,
@@ -33,6 +34,7 @@ const testG = {
     items: {
         bowofthedead: { g: 228_000, type: "weapon", upgrade: { attack: 6.4 } },
         broom: { g: 128, type: "weapon", upgrade: { speed: 1 }, wtype: "staff" },
+        dexring: { compound: { dex: 1 }, g: 24_000, type: "ring" },
         marketparcel: { g: 100, s: 9999, type: "gem" },
         pickaxe: { g: 2_000, type: "tool", wtype: "pickaxe" },
         pumpkinspice: { g: 200, s: 9999, type: "elixir" },
@@ -63,6 +65,10 @@ const testG = {
     skills: {
         fishing: { class: ["merchant"], cooldown: 2_880_000, level: 1, mp: 120, wtype: "rod" },
         mining: { class: ["merchant"], cooldown: 1_440_000, level: 1, mp: 120, wtype: "pickaxe" },
+    },
+    titles: {
+        glitched: {},
+        shiny: {},
     },
 } as unknown as GData
 
@@ -687,4 +693,58 @@ test("aborts when status reports an account-wide cooldown", async () => {
         canStandSpy.mockRestore()
         nowSpy.mockRestore()
     }
+})
+
+test("withdraws titled sell-configured items to compound", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.items = []
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "dexring", level: 0 },
+                { name: "dexring", level: 0, p: "shiny" },
+                { name: "dexring", level: 0, p: "glitched" },
+                { name: "dexring", level: 0, p: "shiny" },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([["dexring", new Map([[0, { q: 11, inventorySpaces: 11 }]])]])
+
+    const slots = findBankSlotsToCompound(merchant, "dexring", 0, DEFAULT_ITEM_CONFIG.dexring, counts)
+
+    expect(slots).toEqual([
+        ["items0", 1],
+        ["items0", 2],
+        ["items0", 3],
+    ])
+})
+
+test("ignores untitled inventory items when counting compound copies", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "dexring", level: 0, p: "shiny" },
+                { name: "dexring", level: 0, p: "shiny" },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([["dexring", new Map([[0, { q: 11, inventorySpaces: 11 }]])]])
+
+    // An untitled +0 dexring in inventory must not count toward the 3 copies needed
+    merchant.items = [{ name: "dexring", level: 0 }]
+    expect(findBankSlotsToCompound(merchant, "dexring", 0, DEFAULT_ITEM_CONFIG.dexring, counts)).toEqual([])
+
+    // A titled +0 dexring in inventory counts, so 2 more from bank complete the 3
+    merchant.items = [{ name: "dexring", level: 0, p: "shiny" }]
+    expect(findBankSlotsToCompound(merchant, "dexring", 0, DEFAULT_ITEM_CONFIG.dexring, counts)).toEqual([
+        ["items0", 0],
+        ["items0", 1],
+    ])
 })

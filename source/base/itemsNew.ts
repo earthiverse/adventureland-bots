@@ -1387,7 +1387,7 @@ export function wantToUpgrade(item: Item, itemConfig: CombinedConfig, itemCounts
     if (!item.upgrade && !item.compound) return false // Not upgradable or compoundable
 
     if (itemConfig) {
-        if (item.level === 0 && itemConfig.sell === true) return false // We want to sell it
+        if (item.level === 0 && itemConfig.sell === true && !item.p) return false // We want to sell untitled level-0 items
         if (item.level < itemConfig.destroyBelowLevel) return false // We want to destroy it
         if (itemConfig.upgradeUntilLevel !== undefined && item.level >= itemConfig.upgradeUntilLevel) return false // We don't want to upgrade it any further
     }
