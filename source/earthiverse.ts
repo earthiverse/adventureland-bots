@@ -97,8 +97,8 @@ let ENABLE_EVENTS = true
 let ENABLE_SERVER_HOPS = true
 let ENABLE_SPECIAL_MONSTERS = true
 let ENABLE_MONSTERHUNTS = false
-// Temporary: avoid unstable servers when picking automatic server hops
-const AVOID_SERVERS = new Set<string>(["ASIAI", "ASIAII"])
+
+const AVOID_SERVERS = new Set<string>([]) // Temporary: avoid unstable servers when picking automatic server hops
 const DEFAULT_MONSTERS: MonsterName[] = ["arcticbee", "arcticbee", "arcticbee"]
 const SPECIAL_MONSTERS: MonsterName[] = [
     "crabxx",
