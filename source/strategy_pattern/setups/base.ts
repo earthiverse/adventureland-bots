@@ -78,7 +78,13 @@ import { constructXMageSetup, constructXmageHelperSetup } from "./xmage.js"
 import { constructOrangeDinoSetup } from "./odino.js"
 import { constructBotsSetup } from "./bots.js"
 import { constructDryadSetup } from "./dryad.js"
+import { constructGoldenBotSetup } from "./goldenbot.js"
+import { constructKoboldSetup } from "./kobold.js"
+import { constructManyEyeSetup } from "./manyeye.js"
+import { constructMimicSetup } from "./mimic.js"
+import { constructPaleDinoSetup } from "./paledino.js"
 import { constructPinkGoblinSetup } from "./pinkgoblin.js"
+import { constructRimeDjinnHelperSetup, constructRimeDjinnSetup } from "./rimedjinn.js"
 import { constructTombSetup } from "./tomb.js"
 
 export type Requirements = {
@@ -430,7 +436,7 @@ export function constructSetups(contexts: Strategist<PingCompensatedCharacter>[]
         ggreenpro: tombSetup,
         ghost: constructGhostSetup(contexts),
         goldenbat: constructGoldenbatSetup(contexts),
-        goldenbot: botsSetup,
+        goldenbot: constructGoldenBotSetup(contexts),
         goo: constructGooSetup(contexts),
         gpurplepro: tombSetup,
         gredpro: tombSetup,
@@ -442,6 +448,9 @@ export function constructSetups(contexts: Strategist<PingCompensatedCharacter>[]
         iceroamer: constructIceRoamerSetup(contexts),
         jr: constructJrSetup(contexts),
         jrat: constructGenericSetup(contexts, ["jrat"], true),
+        kobold: constructKoboldSetup(contexts),
+        manyeye: constructManyEyeSetup(contexts),
+        mimic: constructMimicSetup(contexts),
         minimush: constructMinimushSetup(contexts),
         mole: constructMoleSetup(contexts),
         mrgreen: constructMrGreenSetup(contexts),
@@ -452,6 +461,7 @@ export function constructSetups(contexts: Strategist<PingCompensatedCharacter>[]
         odino: constructOrangeDinoSetup(contexts),
         oneeye: constructOneEyeSetup(contexts),
         osnake: osnakeSetup,
+        paledino: constructPaleDinoSetup(contexts),
         phoenix: constructPhoenixSetup(contexts),
         pinkgoblin: constructPinkGoblinSetup(contexts),
         pinkgoo: constructPinkGooSetup(contexts),
@@ -463,6 +473,7 @@ export function constructSetups(contexts: Strategist<PingCompensatedCharacter>[]
         rat: constructRatSetup(contexts),
         rgoo: rgooSetup,
         rharpy: constructRHarpySetup(contexts),
+        rimedjinn: constructRimeDjinnSetup(contexts),
         rudolph: constructRudolphSetup(contexts),
         scorpion: constructGenericSetup(contexts, ["scorpion", "phoenix"], true),
         skeletor: constructSkeletorSetup(contexts),
@@ -546,6 +557,7 @@ export function constructHelperSetups(contexts: Strategist<PingCompensatedCharac
         porcupine: constructPorcupineHelperSetup(contexts),
         rat: constructGenericSetup(contexts, ["rat"]),
         rgoo: rgooSetup,
+        rimedjinn: constructRimeDjinnHelperSetup(contexts),
         rudolph: constructRudolphHelperSetup(contexts),
         scorpion: constructGenericSetup(contexts, ["scorpion"]),
         snake: osnakeSetup,

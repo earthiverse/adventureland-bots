@@ -62,6 +62,10 @@ export const mforestOdinos: IPositionWithMap = { map: "mforest", x: 17, y: 695 }
 // Tunnel
 export const miningSpot: IPositionWithMap = { map: "tunnel", x: -275, y: -15 }
 
+// Underground Cliffs (ucliffs)
+export const ucliffsKoboldsEast: IPositionWithMap = { map: "ucliffs", x: 750.5, y: -716.5 }
+export const ucliffsKoboldsWest: IPositionWithMap = { map: "ucliffs", x: -322, y: -1012 }
+
 // Winterland
 export const winterlandArcticBees: IPositionWithMap = { map: "winterland", x: 1082, y: -873 }
 export const winterlandBoars: IPositionWithMap = { map: "winterland", x: 19.5, y: -1109 }
@@ -71,6 +75,9 @@ export const winterlandXmageEntrance: IPositionWithMap = { map: "winterland", x:
 // Winter Cave
 export const winterCaveBBPomPomsNearDoor: IPositionWithMap = { map: "winter_cave", x: 51, y: -164 }
 export const winterCaveBBPomPomsAbove: IPositionWithMap = { map: "winter_cave", x: -82.5, y: -949 }
+
+// Winter Cove
+export const winterCoveRimeDjinns: IPositionWithMap = { map: "winter_cove", x: 16, y: -1684 }
 
 export function getClosestBotToPosition(position: IPositionWithMap, bots: Character[]): Character {
     let closest: Character

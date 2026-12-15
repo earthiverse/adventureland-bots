@@ -1,4 +1,4 @@
-import AL, { ItemData, SlotType, Tools, Warrior } from "alclient"
+import AL, { type Entity, ItemData, type MonsterName, SlotType, Tools, Warrior } from "alclient"
 import { sleep } from "../../base/general.js"
 import { suppress_errors } from "../logging.js"
 import { RETURN_HIGHEST } from "../setups/equipment.js"
@@ -30,6 +30,34 @@ export type WarriorAttackStrategyOptions = BaseAttackStrategyOptions & {
      *       Use `ensureEquipped` to help alleviate this problem.
      */
     enableEquipForStomp?: true
+    /** If set, we will taunt matching monsters off party members onto ourself */
+    enableTauntToTank?: true | MonsterName[]
+}
+
+export type FindTauntTargetOptions = Pick<WarriorAttackStrategyOptions, "enableTauntToTank" | "typeList" | "couldGiveCredit" | "willDieToProjectiles">
+
+export function findTauntToTankTarget(
+    bot: Pick<Warrior, "canUse" | "getEntities">,
+    options: FindTauntTargetOptions,
+    priority?: (a: Entity, b: Entity) => boolean,
+): Entity | undefined {
+    if (!options.enableTauntToTank || !bot.canUse("taunt")) return undefined
+
+    const entities = bot.getEntities({
+        ...options,
+        targetingMe: false,
+        targetingPartyMember: true,
+        typeList: Array.isArray(options.enableTauntToTank) ? options.enableTauntToTank : options.typeList,
+        withinRange: "taunt",
+    })
+    if (entities.length === 0) return undefined
+    if (!priority) return entities[0]
+
+    let best = entities[0]
+    for (let i = 1; i < entities.length; i++) {
+        if (priority(entities[i], best)) best = entities[i]
+    }
+    return best
 }
 
 export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
@@ -47,8 +75,9 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
             interval: this.interval,
         })
 
-        if (!options.disableCleave) this.interval.push("cleave")
-        if (!options.disableWarCry) this.interval.push("warcry")
+        if (!this.options.disableCleave) this.interval.push("cleave")
+        if (!this.options.disableWarCry) this.interval.push("warcry")
+        if (this.options.enableTauntToTank) this.interval.push("taunt")
     }
 
     protected async attack(bot: Warrior) {
@@ -63,6 +92,7 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
 
         await this.ensureEquipped(bot).catch(console.error)
 
+        if (this.options.enableTauntToTank) await this.tauntTargets(bot).catch(suppress_errors)
         if (!this.options.disableAgitate) await this.agitateTargets(bot).catch(suppress_errors)
         if (!this.options.disableStomp) await this.stomp(bot).catch(suppress_errors)
         if (!this.options.disableBasicAttack) await this.basicAttack(bot, priority).catch(suppress_errors)
@@ -71,6 +101,12 @@ export class WarriorAttackStrategy extends BaseAttackStrategy<Warrior> {
         if (!this.options.disableIdleAttack) await this.idleAttack(bot, priority).catch(suppress_errors)
 
         await this.ensureEquipped(bot).catch(console.error)
+    }
+
+    protected async tauntTargets(bot: Warrior): Promise<unknown> {
+        const target = findTauntToTankTarget(bot, this.options, this.botSort.get(bot.id))
+        if (!target) return
+        return bot.taunt(target.id)
     }
 
     protected async agitateTargets(bot: Warrior) {

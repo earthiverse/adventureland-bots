@@ -73,6 +73,10 @@ export async function getTargetServerFromMonsters(
     coop: MonsterName[] = ["dragold", "grinch", "icegolem", "mrpumpkin", "mrgreen", "franky"],
     solo: MonsterName[] = [
         // Very Rare Monsters
+        "paledino",
+        "mimic",
+        "manyeye",
+        "goldenbot",
         "goldenbat",
         "cutebee",
         // Event Monsters
@@ -148,11 +152,117 @@ export async function getTargetServerFromPlayer(
     return [defaultRegion, defaultIdentifier]
 }
 
+export const SERVER_HOP_MONSTER_PRIORITY: MonsterName[] = [
+    "franky",
+    "crabxx",
+    "icegolem",
+    "paledino",
+    "mimic",
+    "manyeye",
+    "goldenbot",
+    "goldenbat",
+    "cutebee",
+]
+export const SERVER_HOP_NON_COOP_MONSTERS: MonsterName[] = [
+    "paledino",
+    "mimic",
+    "manyeye",
+    "goldenbot",
+    "goldenbat",
+    "cutebee",
+]
+const SERVER_HOP_SERVER_PRIORITY = ["EUI", "EUII", "USI", "USII", "USIII", "ASIAI", "EUPVP", "USPVP"]
+
+export type ServerHopEntity = {
+    hp?: number
+    in?: string
+    lastSeen?: number
+    level?: number
+    map?: MapName
+    name?: string
+    serverIdentifier: ServerIdentifier
+    serverRegion: ServerRegion
+    target?: string
+    type: MonsterName
+    x?: number
+    y?: number
+}
+
+export type ServerHopMonster = {
+    hp?: number
+    id?: string
+    lastSeen?: string
+    level?: number
+    map?: MapName
+    serverIdentifier: ServerIdentifier
+    serverRegion: ServerRegion
+    target?: string
+    type: MonsterName
+    x?: number
+    y?: number
+}
+
+export function buildServerHopMonsterFilters(avoidPVP: boolean, partyAllow: Iterable<string>, now = Date.now()) {
+    const filters: Record<string, unknown> = {
+        lastSeen: { $gt: now - 30000 },
+        type: { $in: SERVER_HOP_MONSTER_PRIORITY },
+        $or: [
+            { type: { $nin: SERVER_HOP_NON_COOP_MONSTERS } },
+            { target: undefined },
+            { target: null },
+            { target: { $in: [...partyAllow] } },
+        ],
+    }
+    if (avoidPVP) filters["serverIdentifier"] = { $ne: "PVP" }
+    return filters
+}
+
+export function buildServerHopMonsterPriority(entities: ServerHopEntity[]): ServerHopMonster[] {
+    const sorted = entities.filter((entity) => !(entity.in && entity.in !== entity.map))
+    sorted.sort((a, b) => {
+        // Monster Priority
+        if (a.type !== b.type) {
+            return SERVER_HOP_MONSTER_PRIORITY.indexOf(a.type) - SERVER_HOP_MONSTER_PRIORITY.indexOf(b.type)
+        }
+
+        // PVP Priority
+        if (a.serverIdentifier !== "PVP" && b.serverIdentifier == "PVP") return -1
+        if (b.serverIdentifier !== "PVP" && a.serverIdentifier == "PVP") return 1
+
+        // Lower HP first
+        if (a.hp !== b.hp) {
+            if (a.hp === undefined) return 1
+            if (b.hp === undefined) return -1
+            return a.hp - b.hp
+        }
+
+        // Server Priority
+        if (a.serverRegion !== b.serverRegion || a.serverIdentifier !== b.serverIdentifier) {
+            const aKey = `${a.serverRegion}${a.serverIdentifier}`
+            const bKey = `${b.serverRegion}${b.serverIdentifier}`
+            return SERVER_HOP_SERVER_PRIORITY.indexOf(aKey) - SERVER_HOP_SERVER_PRIORITY.indexOf(bKey)
+        }
+
+        return 0
+    })
+
+    return sorted.map((entity) => ({
+        hp: entity.hp,
+        id: entity.name,
+        lastSeen: entity.lastSeen !== undefined ? new Date(entity.lastSeen).toISOString() : undefined,
+        level: entity.level,
+        map: entity.map,
+        serverIdentifier: entity.serverIdentifier,
+        serverRegion: entity.serverRegion,
+        target: entity.target,
+        type: entity.type,
+        x: entity.x,
+        y: entity.y,
+    }))
+}
+
 export async function getServerHopMonsterPriority(avoidPVP = false, contexts?: Strategist<PingCompensatedCharacter>[]) {
     if (!AL.Database.connection) return []
-
-    const monsterPriority: MonsterName[] = ["franky", "crabxx", "icegolem", "goldenbat", "cutebee"]
-    const serverPriority = ["EUI", "EUII", "USI", "USII", "USIII", "ASIAI", "EUPVP", "USPVP"]
 
     const partyAllow = new Set<string>()
     for (const context of contexts ?? []) {
@@ -163,60 +273,10 @@ export async function getServerHopMonsterPriority(avoidPVP = false, contexts?: S
         }
     }
 
-    const entitiesFilters: any = {
-        lastSeen: { $gt: Date.now() - 30000 },
-        type: { $in: monsterPriority },
-        $or: [
-            { type: { $nin: ["goldenbat", "cutebee"] } },
-            { target: undefined },
-            { target: null },
-            { target: { $in: [...partyAllow] } },
-        ],
-    }
-    if (avoidPVP) entitiesFilters["serverIdentifier"] = { $ne: "PVP" }
+    const entitiesFilters = buildServerHopMonsterFilters(avoidPVP, partyAllow)
+    const entities = await AL.EntityModel.find(entitiesFilters).lean().exec()
 
-    const entitiesP = await AL.EntityModel.find(entitiesFilters).lean().exec()
-
-    const entities = await entitiesP
-    entities.sort((a, b) => {
-        // Monster Priority
-        if (a.type !== b.type) return monsterPriority.indexOf(a.type) - monsterPriority.indexOf(b.type)
-
-        // PVP Priority
-        if (a.serverIdentifier !== "PVP" && b.serverIdentifier == "PVP") return -1
-        if (b.serverIdentifier !== "PVP" && a.serverIdentifier == "PVP") return 1
-
-        // Lower HP first
-        if (a.hp !== b.hp) return a.hp - b.hp
-
-        // Server Priority
-        if (a.serverRegion !== b.serverRegion || a.serverIdentifier !== b.serverIdentifier) {
-            const aKey = `${a.serverRegion}${a.serverIdentifier}`
-            const bKey = `${b.serverRegion}${b.serverIdentifier}`
-            return serverPriority.indexOf(aKey) - serverPriority.indexOf(bKey)
-        }
-    })
-
-    const toReturn = []
-    for (const entity of entities) {
-        if (entity.in && entity.in !== entity.map) continue // Don't include instanced monsters
-
-        toReturn.push({
-            hp: entity.hp,
-            id: entity.name,
-            lastSeen: new Date(entity.lastSeen).toISOString(),
-            level: entity.level,
-            map: entity.map,
-            serverIdentifier: entity.serverIdentifier,
-            serverRegion: entity.serverRegion,
-            target: entity.target,
-            type: entity.type,
-            x: entity.x,
-            y: entity.y,
-        })
-    }
-
-    return toReturn
+    return buildServerHopMonsterPriority(entities)
 }
 
 export async function getLunarNewYearMonsterPriority(avoidPVP = false) {

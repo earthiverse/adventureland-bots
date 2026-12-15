@@ -3,7 +3,12 @@ import {
     type HolidaySeasonEntity,
     type HolidaySeasonGData,
     type HolidaySeasonServer,
+    type ServerHopEntity,
+    SERVER_HOP_MONSTER_PRIORITY,
+    SERVER_HOP_NON_COOP_MONSTERS,
     buildHolidaySeasonMonsterPriority,
+    buildServerHopMonsterFilters,
+    buildServerHopMonsterPriority,
     pickHolidaySeasonBoss,
 } from "./serverhop.js"
 
@@ -283,4 +288,86 @@ test("picks active holiday boss by lowest remaining HP percentage", () => {
         rudolph: { hp: 2_000_000, live: true, map: "winterland", max_hp: 0 }, // falls back to 4M => 50% remaining
     }
     expect(pickHolidaySeasonBoss(zeroMaxHpFallback, testG)).toBe("grinch")
+})
+
+test("builds server hop filters for rare monsters", () => {
+    const fixedNow = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const allow = ["earthWar", "earthPri"]
+
+    expect(SERVER_HOP_MONSTER_PRIORITY).toEqual([
+        "franky",
+        "crabxx",
+        "icegolem",
+        "paledino",
+        "mimic",
+        "manyeye",
+        "goldenbot",
+        "goldenbat",
+        "cutebee",
+    ])
+    expect(SERVER_HOP_NON_COOP_MONSTERS).toEqual([
+        "paledino",
+        "mimic",
+        "manyeye",
+        "goldenbot",
+        "goldenbat",
+        "cutebee",
+    ])
+
+    // Non-PVP filter omits serverIdentifier restriction
+    const allServersFilters = buildServerHopMonsterFilters(false, allow, fixedNow)
+    expect(allServersFilters).toEqual({
+        $or: [
+            { type: { $nin: SERVER_HOP_NON_COOP_MONSTERS } },
+            { target: undefined },
+            { target: null },
+            { target: { $in: allow } },
+        ],
+        lastSeen: { $gt: fixedNow - 30000 },
+        type: { $in: SERVER_HOP_MONSTER_PRIORITY },
+    })
+    expect(allServersFilters.serverIdentifier).toBeUndefined()
+
+    // Avoid-PVP filter excludes PVP servers
+    const noPvpFilters = buildServerHopMonsterFilters(true, allow, fixedNow)
+    expect(noPvpFilters.serverIdentifier).toEqual({ $ne: "PVP" })
+})
+
+test("ranks rare monsters and filters instanced spawns", () => {
+    const fixedTimestamp = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const entities: ServerHopEntity[] = [
+        { hp: 300, lastSeen: fixedTimestamp, map: "main", name: "cb1", serverIdentifier: "I", serverRegion: "EU", type: "cutebee" },
+        { hp: 24_000, lastSeen: fixedTimestamp, map: "cave", name: "gb1", serverIdentifier: "I", serverRegion: "EU", type: "goldenbat" },
+        { hp: 500_000, lastSeen: fixedTimestamp, map: "uhills", name: "gbot1", serverIdentifier: "I", serverRegion: "EU", type: "goldenbot" },
+        { hp: 2_520_000, lastSeen: fixedTimestamp, map: "level2w", name: "me1", serverIdentifier: "I", serverRegion: "EU", type: "manyeye" },
+        { hp: 2_240_000, lastSeen: fixedTimestamp, map: "ucliffs", name: "mm1", serverIdentifier: "I", serverRegion: "EU", type: "mimic" },
+        { hp: 1_320_000, lastSeen: fixedTimestamp, map: "mforest", name: "pd1", serverIdentifier: "I", serverRegion: "EU", type: "paledino" },
+        { hp: 16_000_000, lastSeen: fixedTimestamp, map: "winterland", name: "ig1", serverIdentifier: "I", serverRegion: "EU", type: "icegolem" },
+        // Instanced entity should be excluded
+        { hp: 1_000_000, in: "crypt_1", lastSeen: fixedTimestamp, map: "crypt", name: "inst1", serverIdentifier: "I", serverRegion: "US", type: "franky" },
+    ]
+
+    const ranked = buildServerHopMonsterPriority(entities)
+    expect(ranked.map((m) => m.type)).toEqual([
+        "icegolem",
+        "paledino",
+        "mimic",
+        "manyeye",
+        "goldenbot",
+        "goldenbat",
+        "cutebee",
+    ])
+})
+
+test("prefers non-PVP, lower HP, then server priority", () => {
+    const fixedTimestamp = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const entities: ServerHopEntity[] = [
+        { hp: 100_000, lastSeen: fixedTimestamp, map: "mforest", name: "pvp", serverIdentifier: "PVP", serverRegion: "EU", type: "paledino" },
+        { hp: 900_000, lastSeen: fixedTimestamp, map: "mforest", name: "high_eu1", serverIdentifier: "I", serverRegion: "EU", type: "paledino" },
+        { hp: 500_000, lastSeen: fixedTimestamp, map: "mforest", name: "tie_us1", serverIdentifier: "I", serverRegion: "US", type: "paledino" },
+        { hp: 500_000, lastSeen: fixedTimestamp, map: "mforest", name: "tie_eu2", serverIdentifier: "II", serverRegion: "EU", type: "paledino" },
+    ]
+
+    const ranked = buildServerHopMonsterPriority(entities)
+    expect(ranked.map((m) => m.id)).toEqual(["tie_eu2", "tie_us1", "high_eu1", "pvp"])
 })
