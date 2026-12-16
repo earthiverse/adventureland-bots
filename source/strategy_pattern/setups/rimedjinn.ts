@@ -110,12 +110,10 @@ export function constructRimeDjinnSetup(contexts: Strategist<PingCompensatedChar
             contexts: contexts,
             disableEnergize: true,
             enableAbsorbToTank: true,
-            enableGreedyAggro: true,
             generateEnsureEquipped: {
                 attributes: ["resistance", "int", "attack", "rpiercing"],
                 prefer: { ...ZAPPER_CRING },
             },
-            maximumTargets: 1,
             type: "rimedjinn",
         }),
         move: moveStrategy,

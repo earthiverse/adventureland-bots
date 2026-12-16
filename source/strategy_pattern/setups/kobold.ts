@@ -7,7 +7,14 @@ import { RangerAttackStrategy } from "../strategies/attack_ranger.js"
 import { WarriorAttackStrategy } from "../strategies/attack_warrior.js"
 import { ImprovedMoveStrategy } from "../strategies/move.js"
 import type { CharacterConfig, Setup } from "./base.js"
-import { JACKO, ZAPPER_CRING, ZAPPER_STRRING } from "./equipment.js"
+import {
+    JACKO,
+    MAGE_SPLASH_WEAPONS,
+    SUPERMITTENS,
+    WARRIOR_SPLASH_WEAPONS,
+    ZAPPER_CRING,
+    ZAPPER_STRRING,
+} from "./equipment.js"
 
 export function constructKoboldSetup(contexts: Strategist<PingCompensatedCharacter>[]): Setup {
     const moveStrategy = new ImprovedMoveStrategy("kobold", { idlePosition: ucliffsKoboldsEast })
@@ -37,10 +44,8 @@ export function constructKoboldSetup(contexts: Strategist<PingCompensatedCharact
             enableTauntToTank: true,
             generateEnsureEquipped: {
                 attributes: ["armor", "str", "attack", "apiercing"],
-                avoidAttributes: ["blast", "explosion"],
-                prefer: { ...ZAPPER_STRRING },
+                prefer: { ...WARRIOR_SPLASH_WEAPONS, ...SUPERMITTENS, ...ZAPPER_STRRING },
             },
-            maximumTargets: 2,
             type: "kobold",
         }),
         move: moveStrategy,
@@ -58,8 +63,7 @@ export function constructKoboldSetup(contexts: Strategist<PingCompensatedCharact
                             disableEnergize: true,
                             generateEnsureEquipped: {
                                 attributes: ["armor", "int", "attack", "rpiercing"],
-                                avoidAttributes: ["blast", "explosion"],
-                                prefer: { ...ZAPPER_CRING, ...JACKO },
+                                prefer: { ...MAGE_SPLASH_WEAPONS, ...ZAPPER_CRING, ...JACKO, ...SUPERMITTENS },
                             },
                             targetingPartyMember: true,
                             type: "kobold",
@@ -87,7 +91,6 @@ export function constructKoboldSetup(contexts: Strategist<PingCompensatedCharact
                                 attributes: ["armor", "int", "attack", "rpiercing"],
                                 prefer: { ...ZAPPER_CRING },
                             },
-                            maximumTargets: 1,
                             type: "kobold",
                         }),
                         move: moveStrategy,
@@ -98,7 +101,6 @@ export function constructKoboldSetup(contexts: Strategist<PingCompensatedCharact
                             contexts: contexts,
                             generateEnsureEquipped: {
                                 attributes: ["armor", "dex", "attack", "apiercing"],
-                                avoidAttributes: ["blast", "explosion"],
                             },
                             targetingPartyMember: true,
                             type: "kobold",
