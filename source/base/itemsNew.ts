@@ -329,6 +329,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     cscroll3: {
         buy: true,
         buyPrice: 384_000_000,
+        hold: ["merchant"],
     },
     cupid: {
         buy: true,
@@ -581,7 +582,6 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
         buyPrice: "ponty",
         // sell: true,
         sellPrice: 10_000_000,
-        upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
     },
     horsemanpumpkin: {
         buy: true,
@@ -658,7 +658,6 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     lmace: {
         buy: true,
         buyPrice: 10_000_000,
-        upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
     },
     lostearring: {
         exchange: true,
@@ -721,7 +720,6 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     mshield: {
         buy: true,
         buyPrice: "ponty",
-        upgradeUntilLevel: 8, // TODO: Temporary until we get some scroll3
     },
     mummyhex: {
         buy: true,
@@ -897,6 +895,7 @@ export const DEFAULT_ITEM_CONFIG: ItemConfig = {
     scroll3: {
         buy: true,
         buyPrice: 64_000_000,
+        hold: ["merchant"],
     },
     seashell: {
         buy: false,
