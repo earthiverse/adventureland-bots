@@ -733,21 +733,53 @@ export async function getNextUpgradeAction(
     return undefined
 }
 
+export type PlannedUpgradeStep = {
+    scroll: UpgradeScrollName
+    offering?: OfferingName
+    requiresGraceStacking: boolean
+}
+
+export function getPlannedUpgradeStepForItem(
+    item: ItemData,
+    itemConfig: (UpgradeConfig & { buyPrice?: number | "ponty" }) | undefined,
+    g: GData,
+): PlannedUpgradeStep | undefined {
+    const initialValue =
+        (typeof itemConfig?.buyPrice === "number" ? itemConfig.buyPrice : undefined) ?? g.items[item.name]?.g ?? 1_000
+
+    const upgradePath = calculateOptimalUpgradePath(item, initialValue, g, itemConfig?.upgradeUntilLevel)
+    if (!upgradePath || upgradePath.length === 0) return undefined
+
+    const grade = getItemGrade(item, g)
+    if (grade === undefined) return undefined
+
+    const currentLevel = item.level ?? 0
+    for (let i = 1; i < upgradePath.length; i++) {
+        const node = upgradePath[i]
+        const prev = upgradePath[i - 1]
+        if (node.level <= currentLevel) continue
+
+        return {
+            scroll: (node.scroll as UpgradeScrollName) ?? (`scroll${grade}` as UpgradeScrollName),
+            offering: node.offering,
+            requiresGraceStacking: prev.grace > 0,
+        }
+    }
+
+    return undefined
+}
+
 export type NextCompoundAction = {
     action: "compound"
     scroll: CompoundScrollName
     offering?: OfferingName
 }
 
-export function getNextCompoundAction(
-    bot: Character,
-    itemPositions: [number, number, number],
-    itemConfig?: UpgradeConfig & { buyPrice?: number | "ponty" },
-    g: GData = bot.G,
+export function getNextCompoundActionForItem(
+    item: ItemData,
+    itemConfig: (UpgradeConfig & { buyPrice?: number | "ponty" }) | undefined,
+    g: GData,
 ): NextCompoundAction | undefined {
-    const item = bot.items[itemPositions[0]]
-    if (!item) return undefined
-
     const initialValue =
         (typeof itemConfig?.buyPrice === "number" ? itemConfig.buyPrice : undefined) ?? g.items[item.name]?.g ?? 1_000
 
@@ -773,4 +805,77 @@ export function getNextCompoundAction(
     }
 
     return undefined
+}
+
+export function getNextCompoundAction(
+    bot: Character,
+    itemPositions: [number, number, number],
+    itemConfig?: UpgradeConfig & { buyPrice?: number | "ponty" },
+    g: GData = bot.G,
+): NextCompoundAction | undefined {
+    const item = bot.items[itemPositions[0]]
+    if (!item) return undefined
+
+    return getNextCompoundActionForItem(item, itemConfig, g)
+}
+
+export type MaterialSupplyBot = Pick<Character, "G" | "canBuy" | "countItem" | "items">
+
+export function canSupplyUpgradeMaterial(
+    bot: MaterialSupplyBot,
+    material: ItemName,
+    quantity = 1,
+    reservedMaterials?: ReadonlyMap<ItemName, number>,
+): boolean {
+    const reserved = reservedMaterials?.get(material) ?? 0
+    const heldUnlocked = bot.countItem(material, bot.items, { locked: false })
+    if (heldUnlocked >= reserved + quantity) return true
+    if (!bot.G.items?.[material]) return false
+    return bot.canBuy(material, { ignoreLocation: true, quantity })
+}
+
+export function reserveUpgradeMaterial(
+    bot: Pick<Character, "G" | "canBuy">,
+    material: ItemName,
+    reservedMaterials: Map<ItemName, number>,
+    quantity = 1,
+): void {
+    // NPC-buyable scrolls and offerings do not need to be rationed against held stacks
+    if (bot.G.items?.[material] && bot.canBuy(material, { ignoreLocation: true, quantity })) return
+    reservedMaterials.set(material, (reservedMaterials.get(material) ?? 0) + quantity)
+}
+
+export function canSupplyCompoundMaterials(
+    bot: MaterialSupplyBot,
+    item: ItemData,
+    itemConfig?: UpgradeConfig & { buyPrice?: number | "ponty" },
+    reservedMaterials?: ReadonlyMap<ItemName, number>,
+): boolean {
+    const nextAction = getNextCompoundActionForItem(item, itemConfig, bot.G)
+    if (!nextAction) return false
+    if (!canSupplyUpgradeMaterial(bot, nextAction.scroll, 1, reservedMaterials)) return false
+    if (nextAction.offering && !canSupplyUpgradeMaterial(bot, nextAction.offering, 1, reservedMaterials)) return false
+    return true
+}
+
+export function canSupplyUpgradeMaterials(
+    bot: MaterialSupplyBot,
+    item: ItemData,
+    itemConfig?: UpgradeConfig & { buyPrice?: number | "ponty" },
+    reservedMaterials?: ReadonlyMap<ItemName, number>,
+): boolean {
+    const step = getPlannedUpgradeStepForItem(item, itemConfig, bot.G)
+    if (!step) return false
+    if (!canSupplyUpgradeMaterial(bot, step.scroll, 1, reservedMaterials)) return false
+
+    if (step.offering && step.offering !== "offeringp") {
+        if (!canSupplyUpgradeMaterial(bot, step.offering, 1, reservedMaterials)) return false
+    }
+
+    const offeringpNeeded = (step.offering === "offeringp" ? 1 : 0) + (step.requiresGraceStacking ? 1 : 0)
+    if (offeringpNeeded > 0 && !canSupplyUpgradeMaterial(bot, "offeringp", offeringpNeeded, reservedMaterials)) {
+        return false
+    }
+
+    return true
 }

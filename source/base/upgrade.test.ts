@@ -6,6 +6,8 @@ import {
     calculateOptimalCompoundPath,
     calculateOptimalUpgradePath,
     calculateUpgradeChance,
+    canSupplyCompoundMaterials,
+    canSupplyUpgradeMaterials,
     getNextUpgradeAction,
     getScrollAndOfferingPricesFromG,
 } from "./upgrade.js"
@@ -196,4 +198,40 @@ test("skips calculateUpgrade when planned upgrade requires zero grace", async ()
     const action = await getNextUpgradeAction(mockBot, 0, { buyPrice: 6_000_000 })
     expect(action?.action).toBe("upgrade")
     expect(calculateUpgrade).not.toHaveBeenCalled()
+})
+
+test("canSupplyUpgradeMaterials requires unlocked offeringp when grace stacking is needed", () => {
+    const makeBot = (held: Partial<Record<ItemName, number>>) => ({
+        G: AL.Game.G,
+        items: [],
+        canBuy: (name: ItemName) => name === "scroll2" || name === "offering",
+        countItem: (name: ItemName) => held[name] ?? 0,
+    })
+
+    // bataxe +7 needs grace stacking with offeringp before upgrading with scroll2 + offering
+    expect(canSupplyUpgradeMaterials(makeBot({}), { name: "bataxe", level: 7 }, { buyPrice: 6_000_000 })).toBe(false)
+    expect(
+        canSupplyUpgradeMaterials(makeBot({ offeringp: 1 }), { name: "bataxe", level: 7 }, { buyPrice: 6_000_000 }),
+    ).toBe(true)
+    expect(
+        canSupplyUpgradeMaterials(
+            makeBot({ offeringp: 1 }),
+            { name: "bataxe", level: 7 },
+            { buyPrice: 6_000_000 },
+            new Map([["offeringp", 1]]),
+        ),
+    ).toBe(false)
+})
+
+test("canSupplyCompoundMaterials rejects items needing unavailable offeringx", () => {
+    const bot = {
+        G: AL.Game.G,
+        items: [],
+        canBuy: (name: ItemName) => name === "cscroll0" || name === "cscroll1" || name === "cscroll2",
+        countItem: (name: ItemName) => (name === "cscroll3" ? 1 : 0),
+    }
+
+    // rednose +6 needs cscroll3 + offeringx; rednose +0 only needs cscroll0
+    expect(canSupplyCompoundMaterials(bot, { name: "rednose", level: 6 })).toBe(false)
+    expect(canSupplyCompoundMaterials(bot, { name: "rednose", level: 0 })).toBe(true)
 })

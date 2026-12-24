@@ -1,5 +1,5 @@
 import { jest } from "@jest/globals"
-import {
+import AL, {
     type GData,
     type IPosition,
     Item,
@@ -25,23 +25,39 @@ import {
     hasValidMerritListing,
     isMerritCooldownReady,
     isMerritSpotClear,
+    planBankCompounds,
+    planBankUpgrades,
 } from "./strategy.js"
 
 const testG = {
     classes: {
-        merchant: { damage_type: "physical" },
+        merchant: { damage_type: "physical", mainhand: {}, offhand: {} },
     },
     items: {
-        bowofthedead: { g: 228_000, type: "weapon", upgrade: { attack: 6.4 } },
-        broom: { g: 128, type: "weapon", upgrade: { speed: 1 }, wtype: "staff" },
-        dexring: { compound: { dex: 1 }, g: 24_000, type: "ring" },
+        amuletofm: { compound: { int: 2 }, g: 6_400_000, grades: [0, 0, 6, 7], type: "amulet" },
+        bowofthedead: { g: 228_000, grades: [4, 7, 10, 12], type: "weapon", upgrade: { attack: 6.4 } },
+        broom: { g: 128, grades: [4, 7, 10, 12], type: "weapon", upgrade: { speed: 1 }, wtype: "staff" },
+        cscroll0: { g: 6_400, grade: 0, s: 9999, type: "cscroll" },
+        cscroll1: { g: 240_000, grade: 1, s: 9999, type: "cscroll" },
+        cscroll2: { g: 9_200_000, grade: 2, s: 9999, type: "cscroll" },
+        cscroll3: { g: 1_840_000_000, grade: 3, markup: 20, s: 9999, type: "cscroll" },
+        dexring: { compound: { dex: 1 }, g: 24_000, grades: [3, 5, 6, 7], type: "ring" },
+        horsecapeg: { g: 1_600_000, grades: [0, 0, 10, 12], stat: 5, type: "cape", upgrade: { armor: 2 } },
         marketparcel: { g: 100, s: 9999, type: "gem" },
+        offering: { g: 27_420_000, grade: 2, s: 9999, type: "offering" },
+        offeringp: { g: 5_000_000, grade: 1, s: 9999, type: "offering" },
+        offeringx: { g: 1_000_000_000, grade: 3, s: 9999, type: "offering" },
         pickaxe: { g: 2_000, type: "tool", wtype: "pickaxe" },
         pumpkinspice: { g: 200, s: 9999, type: "elixir" },
+        rednose: { compound: { cuteness: 3, range: 4 }, g: 32_000, grades: [2, 4, 6, 7], type: "helmet" },
         rod: { g: 2_000, type: "tool", wtype: "rod" },
+        scroll0: { g: 1_000, grade: 0, s: 9999, type: "uscroll" },
+        scroll1: { g: 40_000, grade: 1, s: 9999, type: "uscroll" },
+        scroll2: { g: 1_600_000, grade: 2, s: 9999, type: "uscroll" },
+        scroll3: { g: 480_000_000, grade: 3, markup: 10, s: 9999, type: "uscroll" },
         smoke: { g: 20, s: 100, type: "throw" },
         stand0: { g: 10_000, stand: "stand0", type: "stand" },
-        throwingstars: { g: 72_000, type: "weapon", upgrade: { attack: 2.5 } },
+        throwingstars: { g: 72_000, grades: [4, 7, 10, 12], type: "weapon", upgrade: { attack: 2.5 } },
     },
     maps: {
         main: {
@@ -49,6 +65,7 @@ const testG = {
                 { id: "secondhands", position: [106, -47] },
                 { id: "citizen22", position: [0, 0] },
                 { id: "bean", position: [74, -34] },
+                { id: "scrolls", position: [-465, -71] },
             ],
             safe: true,
         },
@@ -60,6 +77,7 @@ const testG = {
     npcs: {
         bean: { moving: true, role: "events" },
         citizen22: { role: "citizen" },
+        scrolls: { items: ["scroll0", "scroll1", "scroll2", "cscroll0", "cscroll1", "cscroll2", "offering"] },
         secondhands: { role: "secondhands" },
     },
     skills: {
@@ -80,6 +98,17 @@ const serverData = {
     players: 0,
     key: "ASIAI",
 }
+
+let previousG: GData
+
+beforeAll(() => {
+    previousG = AL.Game.G
+    AL.Game.G = testG
+})
+
+afterAll(() => {
+    AL.Game.G = previousG
+})
 
 function makeMerchant(): Merchant {
     return new Merchant("", "", "", testG, serverData)
@@ -698,7 +727,7 @@ test("aborts when status reports an account-wide cooldown", async () => {
 test("withdraws titled sell-configured items to compound", () => {
     const merchant = makeMerchant()
     merchant.map = "bank"
-    merchant.items = []
+    merchant.items = [{ name: "cscroll0", q: 10 }]
     Object.defineProperty(merchant, "bank", {
         configurable: true,
         value: {
@@ -738,13 +767,161 @@ test("ignores untitled inventory items when counting compound copies", () => {
     const counts: ItemCounts = new Map([["dexring", new Map([[0, { q: 11, inventorySpaces: 11 }]])]])
 
     // An untitled +0 dexring in inventory must not count toward the 3 copies needed
-    merchant.items = [{ name: "dexring", level: 0 }]
+    merchant.items = [
+        { name: "cscroll0", q: 10 },
+        { name: "dexring", level: 0 },
+    ]
     expect(findBankSlotsToCompound(merchant, "dexring", 0, DEFAULT_ITEM_CONFIG.dexring, counts)).toEqual([])
 
     // A titled +0 dexring in inventory counts, so 2 more from bank complete the 3
-    merchant.items = [{ name: "dexring", level: 0, p: "shiny" }]
+    merchant.items = [
+        { name: "cscroll0", q: 10 },
+        { name: "dexring", level: 0, p: "shiny" },
+    ]
     expect(findBankSlotsToCompound(merchant, "dexring", 0, DEFAULT_ITEM_CONFIG.dexring, counts)).toEqual([
         ["items0", 0],
         ["items0", 1],
     ])
+})
+
+test("skips uncompoundable items and withdraws multiple rednose sets", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 17
+    merchant.esize = 15
+    merchant.items = [
+        { name: "cscroll0", q: 100 },
+        { name: "cscroll1", q: 50 },
+    ]
+    // amuletofm +2 needs cscroll3 + offeringx, which the merchant cannot supply
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "amuletofm", level: 2 },
+                { name: "amuletofm", level: 2 },
+                { name: "amuletofm", level: 2 },
+                { name: "rednose", level: 5, l: "l" },
+                { name: "rednose", level: 5, l: "l" },
+                { name: "rednose", level: 5, l: "l" },
+                { name: "rednose", level: 4 },
+                { name: "rednose", level: 2 },
+                { name: "rednose", level: 2 },
+                { name: "rednose", level: 2 },
+                { name: "rednose", level: 2 },
+                { name: "rednose", level: 1 },
+                { name: "rednose", level: 1 },
+                { name: "rednose", level: 1 },
+                { name: "rednose", level: 1 },
+            ],
+            items1: [
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([
+        ["amuletofm", new Map([[2, { q: 8, inventorySpaces: 8 }]])],
+        [
+            "rednose",
+            new Map([
+                [5, { q: 3, inventorySpaces: 3 }],
+                [4, { q: 1, inventorySpaces: 1 }],
+                [2, { q: 4, inventorySpaces: 4 }],
+                [1, { q: 4, inventorySpaces: 4 }],
+                [0, { q: 9, inventorySpaces: 9 }],
+            ]),
+        ],
+    ])
+
+    const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)
+
+    // With 15 free slots (leaving >=1 empty), withdraws 3x +2, 3x +1, and 6x +0 in pack order
+    expect(slots).toEqual([
+        ["items0", 7],
+        ["items0", 8],
+        ["items0", 9],
+        ["items0", 11],
+        ["items0", 12],
+        ["items0", 13],
+        ["items1", 0],
+        ["items1", 1],
+        ["items1", 2],
+        ["items1", 3],
+        ["items1", 4],
+        ["items1", 5],
+    ])
+})
+
+test("caps compound withdrawals by unlocked non-buyable consumables", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 20
+    merchant.esize = 17
+    // rednose +3 needs cscroll1 + offeringp; locked offeringp must not be counted
+    merchant.items = [
+        { name: "cscroll1", q: 10 },
+        { name: "offeringp", q: 1 },
+        { name: "offeringp", q: 5, l: "l" },
+    ]
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([["rednose", new Map([[3, { q: 15, inventorySpaces: 15 }]])]])
+
+    const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)
+
+    expect(slots).toEqual([
+        ["items0", 0],
+        ["items0", 1],
+        ["items0", 2],
+    ])
+})
+
+test("skips upgradables needing unavailable offeringx or scroll3", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 10
+    merchant.esize = 8
+    merchant.gold = 10_000_000
+    merchant.items = [{ name: "scroll0", q: 10 }]
+    // horsecapeg +10 needs scroll3 + offeringx; broom +0 uses scroll0 and stops at numToKeep (4)
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "horsecapeg", level: 10 },
+                { name: "broom", level: 0 },
+                { name: "broom", level: 0 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([
+        ["horsecapeg", new Map([[10, { q: 10, inventorySpaces: 10 }]])],
+        ["broom", new Map([[0, { q: 5, inventorySpaces: 5 }]])],
+    ])
+
+    const slots = planBankUpgrades(merchant, DEFAULT_ITEM_CONFIG, counts)
+
+    expect(slots).toEqual([["items0", 1]])
 })

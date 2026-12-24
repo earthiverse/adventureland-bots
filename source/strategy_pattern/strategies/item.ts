@@ -305,21 +305,23 @@ export class ItemStrategy<Type extends PingCompensatedCharacter> implements Stra
             const cscroll = nextAction.scroll as ItemName
             const offering = nextAction.offering as ItemName | undefined
 
-            if (offering && !bot.hasItem(offering)) {
-                // We don't have the offering needed
-                if (bot.canBuy(offering)) await bot.buy(offering)
+            let offeringSlot = offering ? bot.locateItem(offering, bot.items, { locked: false }) : undefined
+            if (offering && offeringSlot === undefined) {
+                // We don't have an unlocked offering needed
+                if (bot.canBuy(offering)) offeringSlot = await bot.buy(offering)
                 else continue // We can't buy it
             }
 
-            let cscrollSlot = bot.locateItem(cscroll)
+            let cscrollSlot = bot.locateItem(cscroll, bot.items, { locked: false })
             if (cscrollSlot === undefined) {
-                // We don't have the scroll needed
+                // We don't have an unlocked scroll needed
                 if (bot.canBuy(cscroll)) cscrollSlot = await bot.buy(cscroll)
                 else continue // We can't buy the scroll needed
             }
 
-            const offeringSlot = offering ? bot.locateItem(offering) : undefined
-            if (!bot.canCompound(items[0], items[1], items[2], cscrollSlot, offeringSlot)) return // Can't compound from where we are
+            offeringSlot = offering ? bot.locateItem(offering, bot.items, { locked: false }) : undefined
+            if (offering && offeringSlot === undefined) continue
+            if (!bot.canCompound(items[0], items[1], items[2], cscrollSlot, offeringSlot)) continue // Can't compound this item right now
 
             if (bot.canUse("massproduction")) await (bot as unknown as Merchant).massProduction()
 

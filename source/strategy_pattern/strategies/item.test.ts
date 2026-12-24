@@ -1,15 +1,33 @@
 import { jest } from "@jest/globals"
-import { type GData, Merchant, Priest } from "alclient"
-import { applyMassExchangeBuffs } from "./item.js"
+import AL, { type GData, Merchant, Priest } from "alclient"
+import { setLastCheck } from "../../base/general.js"
+import { OWNER_ITEM_COUNTS } from "../../base/itemsNew.js"
+import { ItemStrategy, applyMassExchangeBuffs } from "./item.js"
 
 const testG = {
+    classes: {
+        merchant: { mainhand: {}, offhand: {} },
+    },
     conditions: {
         massexchange: { buff: true },
         massexchangepp: { buff: true },
     },
-    maps: {
-        main: { safe: true },
+    items: {
+        computer: { g: 1, type: "computer" },
+        cscroll0: { g: 6_400, grade: 0, s: 9999, type: "cscroll" },
+        cscroll1: { g: 240_000, grade: 1, s: 9999, type: "cscroll" },
+        cscroll2: { g: 9_200_000, grade: 2, s: 9999, type: "cscroll" },
+        cscroll3: { g: 1_840_000_000, grade: 3, markup: 20, s: 9999, type: "cscroll" },
+        offering: { g: 27_420_000, grade: 2, s: 9999, type: "offering" },
+        offeringp: { g: 5_000_000, grade: 1, s: 9999, type: "offering" },
+        offeringx: { g: 1_000_000_000, grade: 3, s: 9999, type: "offering" },
+        rednose: { compound: { cuteness: 3, range: 4 }, g: 32_000, grades: [2, 4, 6, 7], type: "helmet" },
+        ringsj: { compound: { str: 1 }, g: 24_000, grades: [3, 5, 6, 7], type: "ring" },
     },
+    maps: {
+        main: { npcs: [], safe: true },
+    },
+    npcs: {},
     skills: {
         massexchange: {
             class: ["merchant"],
@@ -100,4 +118,58 @@ test("skips already-active buffs and ignores non-merchants", async () => {
     priest.level = 80
     priest.mp = 500
     await expect(applyMassExchangeBuffs(priest)).resolves.toBeUndefined()
+})
+
+test("compounds later items when an earlier scroll is locked or canCompound fails", async () => {
+    const previousG = AL.Game.G
+    const previousDb = AL.Database.connection
+    AL.Game.G = testG
+    AL.Database.connection = {} as typeof AL.Database.connection
+
+    const merchant = makeMerchant(500)
+    merchant.owner = "test_compound_owner"
+    merchant.items = [
+        { name: "computer" },
+        { name: "cscroll1", q: 1, l: "l" },
+        { name: "cscroll0", q: 10 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 0 },
+        { name: "rednose", level: 0 },
+        { name: "rednose", level: 0 },
+    ]
+    OWNER_ITEM_COUNTS.set(
+        merchant.owner,
+        new Map([
+            [
+                "rednose",
+                new Map([
+                    [2, { q: 10, inventorySpaces: 10 }],
+                    [0, { q: 10, inventorySpaces: 10 }],
+                ]),
+            ],
+        ]),
+    )
+    // Mark item counts as freshly cached so getItemCounts uses OWNER_ITEM_COUNTS without querying MongoDB
+    setLastCheck(`item_everything_counts_${merchant.owner}`)
+
+    const compoundSpy = jest.spyOn(merchant, "compound").mockResolvedValue(true)
+    const massProdSpy = jest.spyOn(merchant, "massProduction").mockResolvedValue(undefined)
+    const strategy = new ItemStrategy({ itemConfig: {} })
+    const compoundLoop = strategy.loops.get("compound")
+
+    try {
+        await compoundLoop.fn(merchant)
+
+        // +2 rednose needs cscroll1 (only a locked copy exists), so it skips to +0 rednose with cscroll0
+        expect(compoundSpy).toHaveBeenCalledTimes(1)
+        expect(compoundSpy).toHaveBeenCalledWith(6, 7, 8, 2, undefined)
+    } finally {
+        compoundSpy.mockRestore()
+        massProdSpy.mockRestore()
+        OWNER_ITEM_COUNTS.delete(merchant.owner)
+        AL.Database.connection = previousDb
+        AL.Game.G = previousG
+    }
 })
