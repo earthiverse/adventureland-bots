@@ -34,18 +34,24 @@ export interface CharacterTypeMap {
   warrior: Warrior;
 }
 
+export type ClassStrategy<T extends CharacterType = CharacterType> = {
+  [K in T]: Strategy<CharacterTypeMap[K]>;
+}[T];
+
+export type StrategyResolver<T extends CharacterType = CharacterType> = (ctype: T) => ClassStrategy<T>[];
+
 export type SpecificCharacterConfig<T extends CharacterType = CharacterType> = {
   [K in T]: {
     ctype: K;
     require?(bot: CharacterTypeMap[K]): boolean;
-    strategies: Strategy<CharacterTypeMap[K]>[];
+    strategies: Strategy<CharacterTypeMap[K]>[] | ((ctype: K) => Strategy<CharacterTypeMap[K]>[]);
   };
 }[T];
 
 export interface GenericCharacterConfig {
   ctype?: CharacterType[] | readonly CharacterType[];
   require?(bot: PingCompensatedCharacter): boolean;
-  strategies: Strategy<PingCompensatedCharacter>[];
+  strategies: Strategy<PingCompensatedCharacter>[] | StrategyResolver;
 }
 
 export type CharacterConfig<T extends CharacterType = CharacterType> =

@@ -2,8 +2,11 @@ import type { CharacterType, PingCompensatedCharacter, ServerIdentifier, ServerR
 import { describe, expect, mock, test } from 'bun:test';
 
 import { Context } from '@/context/context';
+import { createAttackStrategy } from '@/setups/class_strategies';
 import { SetupManager } from '@/setups/manager';
-import type { Setup } from '@/types/setup';
+import { AttackStrategy } from '@/strategies/attack';
+import { RangerAttackStrategy } from '@/strategies/ranger/attack';
+import { type ClassStrategy, COMBAT_CLASSES, type Setup } from '@/types/setup';
 import type { Strategy } from '@/types/strategy';
 
 function createMockContext(
@@ -171,6 +174,86 @@ describe('SetupManager', () => {
       manager.stop();
       bot1.stop();
       bot2.stop();
+    }
+  });
+
+  test('picks class strategy for each bot', async () => {
+    const ranger = createMockContext('ranger1', 'ranger');
+    const warrior = createMockContext('warrior1', 'warrior');
+    const createdByClass = new Map<CharacterType, ClassStrategy>();
+
+    const setups: Setup[] = [
+      {
+        configs: [
+          {
+            ctype: COMBAT_CLASSES,
+            strategies: (ctype) => {
+              const attack = createAttackStrategy(ctype, { type: 'bee' });
+              // Save each built attack strategy so we can verify its class below
+              createdByClass.set(ctype, attack);
+              return [attack];
+            },
+          },
+        ],
+        priority: 10,
+      },
+    ];
+
+    const manager = new SetupManager(setups, { contexts: [ranger, warrior] });
+    try {
+      await manager.evaluate();
+
+      expect(createdByClass.get('ranger')).toBeInstanceOf(RangerAttackStrategy);
+      expect(createdByClass.get('warrior')).toBeInstanceOf(AttackStrategy);
+      expect(createdByClass.get('warrior')).not.toBeInstanceOf(RangerAttackStrategy);
+    } finally {
+      manager.stop();
+      ranger.stop();
+      warrior.stop();
+    }
+  });
+
+  test('reuses cached strategies across ticks', async () => {
+    const ranger = createMockContext('ranger1', 'ranger');
+    let buildCalls = 0;
+    let applyCalls = 0;
+    let removeCalls = 0;
+
+    const setups: Setup[] = [
+      {
+        configs: [
+          {
+            ctype: COMBAT_CLASSES,
+            strategies: () => {
+              buildCalls += 1;
+              return [
+                {
+                  onApply: () => {
+                    applyCalls += 1;
+                  },
+                  onRemove: () => {
+                    removeCalls += 1;
+                  },
+                },
+              ];
+            },
+          },
+        ],
+        priority: 10,
+      },
+    ];
+
+    const manager = new SetupManager(setups, { contexts: [ranger] });
+    try {
+      await manager.evaluate();
+      await manager.evaluate();
+
+      expect(buildCalls).toBe(1);
+      expect(applyCalls).toBe(1);
+      expect(removeCalls).toBe(0);
+    } finally {
+      manager.stop();
+      ranger.stop();
     }
   });
 });

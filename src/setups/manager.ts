@@ -1,3 +1,5 @@
+import type { CharacterType } from 'alclient';
+
 import type { Context } from '@/context/context';
 import {
   type ActiveAssignment,
@@ -7,7 +9,7 @@ import {
   type ScoredMatch,
 } from '@/setups/matching';
 import { state } from '@/state/state';
-import type { Setups } from '@/types/setup';
+import type { CharacterConfig, Setups } from '@/types/setup';
 import type { Strategy } from '@/types/strategy';
 
 export interface SetupManagerOptions {
@@ -27,6 +29,7 @@ export interface SetupManagerOptions {
 export class SetupManager {
   protected activeStrategies = new Map<Context, Set<Strategy>>();
   protected activeAssignments = new Map<Context, ActiveAssignment>();
+  protected resolvedStrategies = new WeakMap<CharacterConfig, Map<CharacterType, Strategy[]>>();
   protected timeout: NodeJS.Timeout | undefined = undefined;
   protected isRunning = true;
 
@@ -78,7 +81,8 @@ export class SetupManager {
       if (!bestMatch) break;
 
       for (const { context, config } of bestMatch.slots) {
-        this.applyConfigStrategies(context, config.strategies as Strategy[]);
+        const strategies = this.resolveConfigStrategies(config, context.bot.ctype);
+        this.applyConfigStrategies(context, strategies);
         this.activeAssignments.set(context, { config, setup: bestMatch.setup });
         assignedContexts.add(context);
 
@@ -86,6 +90,30 @@ export class SetupManager {
         if (index !== -1) availableContexts.splice(index, 1);
       }
     }
+  }
+
+  /**
+   * Look up the strategies for a slot and character class.
+   * Function-based slots are cached per class so later ticks reuse the same
+   * strategy objects instead of removing and re-applying them every second.
+   */
+  protected resolveConfigStrategies(config: CharacterConfig, ctype: CharacterType): Strategy[] {
+    if (Array.isArray(config.strategies)) {
+      return config.strategies as Strategy[];
+    }
+
+    let byClass = this.resolvedStrategies.get(config);
+    if (!byClass) {
+      byClass = new Map<CharacterType, Strategy[]>();
+      this.resolvedStrategies.set(config, byClass);
+    }
+
+    let cached = byClass.get(ctype);
+    if (!cached) {
+      cached = (config.strategies as (characterType: CharacterType) => Strategy[])(ctype);
+      byClass.set(ctype, cached);
+    }
+    return cached;
   }
 
   protected applyConfigStrategies(context: Context, nextStrategies: Strategy[]): void {
