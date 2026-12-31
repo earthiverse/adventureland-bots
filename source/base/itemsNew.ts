@@ -1736,7 +1736,11 @@ export async function getItemCounts(owner: string): Promise<ItemCounts> {
                             ],
                         },
                         cond: {
-                            $and: [{ $ne: ["$$this.v", null] }, { $ne: ["$$this.b", undefined] }],
+                            $and: [
+                                { $ne: ["$$this.v", null] },
+                                { $ne: ["$$this.v.b", true] },
+                                { $ne: ["$$this.v.name", "placeholder"] },
+                            ],
                         },
                     },
                 },
@@ -1819,7 +1823,9 @@ export async function getItemCounts(owner: string): Promise<ItemCounts> {
                             ],
                         },
                         as: "item",
-                        cond: { $ne: ["$$item", null] },
+                        cond: {
+                            $and: [{ $ne: ["$$item", null] }, { $ne: ["$$item.name", "placeholder"] }],
+                        },
                     },
                 },
             },
