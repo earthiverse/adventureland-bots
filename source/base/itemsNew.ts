@@ -1385,10 +1385,11 @@ export function wantToUpgrade(item: Item, itemConfig: CombinedConfig, itemCounts
 
     if (!item.upgrade && !item.compound) return false // Not upgradable or compoundable
 
+    const itemLevel = item.level ?? 0
     if (itemConfig) {
-        if (item.level === 0 && itemConfig.sell === true && !item.p) return false // We want to sell untitled level-0 items
-        if (item.level < itemConfig.destroyBelowLevel) return false // We want to destroy it
-        if (itemConfig.upgradeUntilLevel !== undefined && item.level >= itemConfig.upgradeUntilLevel) return false // We don't want to upgrade it any further
+        if (itemLevel === 0 && itemConfig.sell === true && !item.p) return false // We want to sell untitled level-0 items
+        if (itemConfig.destroyBelowLevel !== undefined && itemLevel < itemConfig.destroyBelowLevel) return false // We want to destroy it
+        if (itemConfig.upgradeUntilLevel !== undefined && itemLevel >= itemConfig.upgradeUntilLevel) return false // We don't want to upgrade it any further
     }
 
     const levelCounts = itemCounts.get(item.name)
@@ -1397,8 +1398,13 @@ export function wantToUpgrade(item: Item, itemConfig: CombinedConfig, itemCounts
     // Count how many we have of the given item at the same level or higher
     let numItem = 0
     for (const [level, levelCount] of levelCounts) {
-        if (level < item.level) continue // Lower level than what we have, don't count it
+        if ((level ?? 0) < itemLevel) continue // Lower level than what we have, don't count it
         numItem += levelCount.q
+    }
+
+    // Exchange-to-level items are leveled to exchange rather than kept for equipment
+    if (itemConfig?.exchange && itemConfig.exchangeAtLevel !== undefined && itemLevel < itemConfig.exchangeAtLevel) {
+        return numItem > (item.compound ? 2 : 0)
     }
 
     // Count how many we would like to have to equip all of our characters with it

@@ -12,8 +12,10 @@ const testG = {
         warrior: { mainhand: {}, offhand: {} },
     },
     items: {
+        cave_loaded_die: { compound: { luck: 1 }, type: "misc_offhand" },
         coat: { type: "chest", upgrade: { armor: 0.5 } },
         dexring: { compound: { dex: 2 }, type: "ring" },
+        lostearring: { compound: { str: 1 }, e: 1, type: "earring" },
         snring: { compound: { str: 2 }, type: "amulet" },
     },
     titles: {
@@ -85,4 +87,34 @@ test("compounds titled sell-configured items when pooled", () => {
     const shinyDexring = new Item({ name: "dexring", level: 0, p: "shiny" }, testG)
 
     expect(wantToUpgrade(shinyDexring, DEFAULT_ITEM_CONFIG.dexring, counts)).toBe(true)
+})
+
+test("compounds exchange-to-level items below target level", () => {
+    const threeAtOne: ItemCounts = new Map([["lostearring", new Map([[1, { q: 3, inventorySpaces: 3 }]])]])
+    const twoAtOne: ItemCounts = new Map([["lostearring", new Map([[1, { q: 2, inventorySpaces: 2 }]])]])
+    const threeAtTwo: ItemCounts = new Map([["lostearring", new Map([[2, { q: 3, inventorySpaces: 3 }]])]])
+    const earringOne = new Item({ name: "lostearring", level: 1 }, testG)
+    const earringTwo = new Item({ name: "lostearring", level: 2 }, testG)
+
+    // 3 copies is enough to compound toward exchangeAtLevel (2) without reserving 8 wearable earrings
+    expect(wantToUpgrade(earringOne, DEFAULT_ITEM_CONFIG.lostearring, threeAtOne)).toBe(true)
+    expect(wantToUpgrade(earringOne, DEFAULT_ITEM_CONFIG.lostearring, twoAtOne)).toBe(false)
+    expect(wantToUpgrade(earringTwo, DEFAULT_ITEM_CONFIG.lostearring, threeAtTwo)).toBe(false)
+})
+
+test("treats missing item level as level zero", () => {
+    // Pool one missing-level copy with six level-0 copies to exceed numToKeep (6)
+    const counts: ItemCounts = new Map([
+        [
+            "cave_loaded_die",
+            new Map<number | undefined, { q: number; inventorySpaces: number }>([
+                [undefined, { q: 1, inventorySpaces: 1 }],
+                [0, { q: 6, inventorySpaces: 6 }],
+            ]),
+        ],
+    ])
+    const missingLevelDie = new Item({ name: "cave_loaded_die" }, testG)
+
+    expect(wantToUpgrade(missingLevelDie, {}, counts)).toBe(true)
+    expect(wantToUpgrade(missingLevelDie, { upgradeUntilLevel: 0 }, counts)).toBe(false)
 })
