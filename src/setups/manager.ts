@@ -1,8 +1,13 @@
-import type { CharacterType, PingCompensatedCharacter } from 'alclient';
-
 import type { Context } from '@/context/context';
+import {
+  type ActiveAssignment,
+  findBestMatchForSetup,
+  groupContextsByServer,
+  isBetterMatch,
+  type ScoredMatch,
+} from '@/setups/matching';
 import { state } from '@/state/state';
-import type { EvaluatedMatch, MatchedSlot, Setup, Setups } from '@/types/setup';
+import type { Setups } from '@/types/setup';
 import type { Strategy } from '@/types/strategy';
 
 export interface SetupManagerOptions {
@@ -21,6 +26,7 @@ export interface SetupManagerOptions {
 
 export class SetupManager {
   protected activeStrategies = new Map<Context, Set<Strategy>>();
+  protected activeAssignments = new Map<Context, ActiveAssignment>();
   protected timeout: NodeJS.Timeout | undefined = undefined;
   protected isRunning = true;
 
@@ -40,23 +46,31 @@ export class SetupManager {
     if (!this.isRunning) return;
 
     const allContexts = this.options.contexts ?? state.contexts;
-    const availableContexts = allContexts.filter((c) => c.bot.ready && !c.isBusy);
+    const readyContexts = allContexts.filter((c) => c.bot.ready && !c.isBusy);
     const assignedContexts = new Set<Context>();
 
+    // Match each server independently so multi-bot setups never combine bots on different servers
+    for (const serverContexts of groupContextsByServer(readyContexts).values()) {
+      this.assignContexts(serverContexts, assignedContexts);
+    }
+
+    // Remove setup strategies from contexts that didn't match any positive-priority setup
+    for (const context of this.activeStrategies.keys()) {
+      if (!assignedContexts.has(context)) {
+        this.clearConfigStrategies(context);
+      }
+    }
+  }
+
+  protected assignContexts(availableContexts: Context[], assignedContexts: Set<Context>): void {
     while (availableContexts.length > 0) {
-      let bestMatch: EvaluatedMatch | undefined;
+      let bestMatch: ScoredMatch | undefined;
 
       for (const setup of this.setups) {
-        if (setup.configs.length === 0 || setup.configs.length > availableContexts.length) continue;
-
-        const match = this.findBestMatchForSetup(setup, availableContexts);
+        const match = findBestMatchForSetup(setup, availableContexts, this.activeAssignments);
         if (!match) continue;
 
-        if (
-          !bestMatch ||
-          match.priority > bestMatch.priority ||
-          (match.priority === bestMatch.priority && match.slots.length > bestMatch.slots.length)
-        ) {
+        if (isBetterMatch(match, bestMatch)) {
           bestMatch = match;
         }
       }
@@ -65,58 +79,13 @@ export class SetupManager {
 
       for (const { context, config } of bestMatch.slots) {
         this.applyConfigStrategies(context, config.strategies as Strategy[]);
+        this.activeAssignments.set(context, { config, setup: bestMatch.setup });
         assignedContexts.add(context);
+
         const index = availableContexts.indexOf(context);
         if (index !== -1) availableContexts.splice(index, 1);
       }
     }
-
-    // Remove setup strategies from ready contexts that didn't match any setup
-    for (const context of this.activeStrategies.keys()) {
-      if (!assignedContexts.has(context)) {
-        this.clearConfigStrategies(context);
-      }
-    }
-  }
-
-  protected findBestMatchForSetup(setup: Setup, availableContexts: Context[]): EvaluatedMatch | undefined {
-    let best: EvaluatedMatch | undefined;
-    const currentSlots: MatchedSlot[] = [];
-    const usedContexts = new Set<Context>();
-
-    const search = (configIndex: number): void => {
-      if (configIndex === setup.configs.length) {
-        const bots: PingCompensatedCharacter[] = currentSlots.map((s) => s.context.bot);
-        const priority = typeof setup.priority === 'function' ? setup.priority(bots) : (setup.priority ?? 0);
-        if (!best || priority > best.priority) {
-          best = { priority, slots: [...currentSlots] };
-        }
-        return;
-      }
-
-      const config = setup.configs[configIndex]!;
-      for (const context of availableContexts) {
-        if (usedContexts.has(context)) continue;
-        if (config.ctype) {
-          const matches = Array.isArray(config.ctype)
-            ? (config.ctype as readonly CharacterType[]).includes(context.bot.ctype)
-            : context.bot.ctype === config.ctype;
-          if (!matches) continue;
-        }
-        if (config.require && !config.require(context.bot as never)) continue;
-
-        usedContexts.add(context);
-        currentSlots.push({ context, config });
-        search(configIndex + 1);
-        currentSlots.pop();
-        usedContexts.delete(context);
-
-        if (best && typeof setup.priority !== 'function') return;
-      }
-    };
-
-    search(0);
-    return best;
   }
 
   protected applyConfigStrategies(context: Context, nextStrategies: Strategy[]): void {
@@ -136,12 +105,13 @@ export class SetupManager {
 
   protected clearConfigStrategies(context: Context): void {
     const prevStrategies = this.activeStrategies.get(context);
-    if (!prevStrategies) return;
-
-    for (const strategy of prevStrategies) {
-      context.removeStrategy(strategy);
+    if (prevStrategies) {
+      for (const strategy of prevStrategies) {
+        context.removeStrategy(strategy);
+      }
+      this.activeStrategies.delete(context);
     }
-    this.activeStrategies.delete(context);
+    this.activeAssignments.delete(context);
   }
 
   private async runTick(): Promise<void> {
