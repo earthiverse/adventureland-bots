@@ -130,14 +130,14 @@ test("compounds later items when an earlier scroll is locked or canCompound fail
     merchant.owner = "test_compound_owner"
     merchant.items = [
         { name: "computer" },
-        { name: "cscroll1", q: 1, l: "l" },
-        { name: "cscroll0", q: 10 },
-        { name: "rednose", level: 2 },
-        { name: "rednose", level: 2 },
-        { name: "rednose", level: 2 },
+        { name: "cscroll0", q: 1, l: "l" },
+        { name: "cscroll1", q: 10 },
         { name: "rednose", level: 0 },
         { name: "rednose", level: 0 },
         { name: "rednose", level: 0 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 2 },
     ]
     OWNER_ITEM_COUNTS.set(
         merchant.owner,
@@ -162,9 +162,102 @@ test("compounds later items when an earlier scroll is locked or canCompound fail
     try {
         await compoundLoop.fn(merchant)
 
-        // +2 rednose needs cscroll1 (only a locked copy exists), so it skips to +0 rednose with cscroll0
+        // +0 rednose is tried first but needs cscroll0 (only locked copy exists), so it falls through to +2 with cscroll1
         expect(compoundSpy).toHaveBeenCalledTimes(1)
         expect(compoundSpy).toHaveBeenCalledWith(6, 7, 8, 2, undefined)
+    } finally {
+        compoundSpy.mockRestore()
+        massProdSpy.mockRestore()
+        OWNER_ITEM_COUNTS.delete(merchant.owner)
+        AL.Database.connection = previousDb
+        AL.Game.G = previousG
+    }
+})
+
+test("compounds lowest level before higher levels", async () => {
+    const previousG = AL.Game.G
+    const previousDb = AL.Database.connection
+    AL.Game.G = testG
+    AL.Database.connection = {} as typeof AL.Database.connection
+
+    const merchant = makeMerchant(500)
+    merchant.owner = "test_compound_lowest_owner"
+    merchant.items = [
+        { name: "computer" },
+        { name: "cscroll0", q: 10 },
+        { name: "cscroll1", q: 10 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 2 },
+        { name: "rednose", level: 0 },
+        { name: "rednose", level: 0 },
+        { name: "rednose", level: 0 },
+    ]
+    OWNER_ITEM_COUNTS.set(
+        merchant.owner,
+        new Map([
+            [
+                "rednose",
+                new Map([
+                    [2, { q: 10, inventorySpaces: 10 }],
+                    [0, { q: 10, inventorySpaces: 10 }],
+                ]),
+            ],
+        ]),
+    )
+    setLastCheck(`item_everything_counts_${merchant.owner}`)
+
+    const compoundSpy = jest.spyOn(merchant, "compound").mockResolvedValue(true)
+    const massProdSpy = jest.spyOn(merchant, "massProduction").mockResolvedValue(undefined)
+    const strategy = new ItemStrategy({ itemConfig: {} })
+    const compoundLoop = strategy.loops.get("compound")
+
+    try {
+        await compoundLoop.fn(merchant)
+
+        // +0 rednose (slots 6-8) must be compounded before +2 rednose (slots 3-5)
+        expect(compoundSpy).toHaveBeenCalledTimes(1)
+        expect(compoundSpy).toHaveBeenCalledWith(6, 7, 8, 1, undefined)
+    } finally {
+        compoundSpy.mockRestore()
+        massProdSpy.mockRestore()
+        OWNER_ITEM_COUNTS.delete(merchant.owner)
+        AL.Database.connection = previousDb
+        AL.Game.G = previousG
+    }
+})
+
+test("skips unlocking copies when selecting compound triple", async () => {
+    const previousG = AL.Game.G
+    const previousDb = AL.Database.connection
+    AL.Game.G = testG
+    AL.Database.connection = {} as typeof AL.Database.connection
+
+    const merchant = makeMerchant(500)
+    merchant.owner = "test_compound_unlocking_owner"
+    // Slot 2 is unlocking (l: "u") and must be skipped in favor of unlocked copies in slots 3-5
+    merchant.items = [
+        { name: "computer" },
+        { name: "cscroll0", q: 10 },
+        // @ts-expect-error -- game server sends "u" while an item is unlocking, omitted from alclient's ItemData.l type
+        { name: "rednose", level: 0, l: "u" },
+        { name: "rednose", level: 0 },
+        { name: "rednose", level: 0 },
+        { name: "rednose", level: 0 },
+    ]
+    OWNER_ITEM_COUNTS.set(merchant.owner, new Map([["rednose", new Map([[0, { q: 10, inventorySpaces: 10 }]])]]))
+    setLastCheck(`item_everything_counts_${merchant.owner}`)
+
+    const compoundSpy = jest.spyOn(merchant, "compound").mockResolvedValue(true)
+    const massProdSpy = jest.spyOn(merchant, "massProduction").mockResolvedValue(undefined)
+    const strategy = new ItemStrategy({ itemConfig: {} })
+    const compoundLoop = strategy.loops.get("compound")
+
+    try {
+        await compoundLoop.fn(merchant)
+
+        expect(compoundSpy).toHaveBeenCalledTimes(1)
+        expect(compoundSpy).toHaveBeenCalledWith(3, 4, 5, 1, undefined)
     } finally {
         compoundSpy.mockRestore()
         massProdSpy.mockRestore()

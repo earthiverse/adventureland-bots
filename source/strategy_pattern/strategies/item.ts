@@ -285,50 +285,77 @@ export class ItemStrategy<Type extends PingCompensatedCharacter> implements Stra
         }
     }
 
+    private locateUnlockedItem(bot: Type, itemName: ItemName): number | undefined {
+        for (let i = 0; i < bot.items.length; i++) {
+            const invItem = bot.items[i]
+            if (!invItem || invItem.name !== itemName || invItem.l) continue
+            return i
+        }
+        return undefined
+    }
+
     private async compound(bot: Type) {
         if (bot.map.startsWith("bank")) return // Can't compound in bank
         const itemCounts = await getItemCounts(bot.owner)
 
-        for (const [, item] of bot.getItems()) {
+        // Group unlocked eligible copies by item and level so we compound lowest levels first
+        const candidateGroups = new Map<string, { itemName: ItemName; level: number; slots: number[] }>()
+        for (const [slot, item] of bot.getItems()) {
             const gItem = AL.Game.G.items[item.name]
-            if (!gItem.compound) continue // Not compoundable
+            if (!gItem?.compound) continue // Not compoundable
+            if (item.l) continue // Locked or unlocking
 
-            const itemConfig: UpgradeConfig = this.options.itemConfig[item.name]
+            const itemConfig = this.options.itemConfig[item.name]
             if (!wantToUpgrade(item, itemConfig, itemCounts)) continue
 
-            const items = bot.locateItems(item.name, bot.items, { level: item.level, locked: false })
-            if (items.length < 3) continue // Not enough to compound
+            const level = item.level ?? 0
+            const key = `${item.name}:${level}`
+            let group = candidateGroups.get(key)
+            if (!group) {
+                group = { itemName: item.name, level, slots: [] }
+                candidateGroups.set(key, group)
+            }
+            group.slots.push(slot)
+        }
 
-            const nextAction = getNextCompoundAction(bot, [items[0], items[1], items[2]], itemConfig)
+        const readyGroups = [...candidateGroups.values()]
+            .filter((group) => group.slots.length >= 3)
+            .sort((a, b) => a.level - b.level)
+
+        for (const group of readyGroups) {
+            const itemConfig = this.options.itemConfig[group.itemName]
+            const items: [number, number, number] = [group.slots[0], group.slots[1], group.slots[2]]
+
+            const nextAction = getNextCompoundAction(bot, items, itemConfig)
             if (!nextAction) continue
 
             const cscroll = nextAction.scroll as ItemName
             const offering = nextAction.offering as ItemName | undefined
 
-            let offeringSlot = offering ? bot.locateItem(offering, bot.items, { locked: false }) : undefined
+            let offeringSlot = offering ? this.locateUnlockedItem(bot, offering) : undefined
             if (offering && offeringSlot === undefined) {
                 // We don't have an unlocked offering needed
                 if (bot.canBuy(offering)) offeringSlot = await bot.buy(offering)
                 else continue // We can't buy it
             }
 
-            let cscrollSlot = bot.locateItem(cscroll, bot.items, { locked: false })
+            let cscrollSlot = this.locateUnlockedItem(bot, cscroll)
             if (cscrollSlot === undefined) {
                 // We don't have an unlocked scroll needed
                 if (bot.canBuy(cscroll)) cscrollSlot = await bot.buy(cscroll)
                 else continue // We can't buy the scroll needed
             }
 
-            offeringSlot = offering ? bot.locateItem(offering, bot.items, { locked: false }) : undefined
+            offeringSlot = offering ? this.locateUnlockedItem(bot, offering) : undefined
             if (offering && offeringSlot === undefined) continue
             if (!bot.canCompound(items[0], items[1], items[2], cscrollSlot, offeringSlot)) continue // Can't compound this item right now
 
             if (bot.canUse("massproduction")) await (bot as unknown as Merchant).massProduction()
 
             // Reduce counts just in case we fail
-            reduceCount(bot.owner, item)
-            reduceCount(bot.owner, item)
-            reduceCount(bot.owner, item)
+            reduceCount(bot.owner, bot.items[items[0]])
+            reduceCount(bot.owner, bot.items[items[1]])
+            reduceCount(bot.owner, bot.items[items[2]])
 
             return bot.compound(items[0], items[1], items[2], cscrollSlot, offeringSlot)
         }
