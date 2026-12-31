@@ -3,6 +3,7 @@ import AL, {
     type GData,
     type IPosition,
     Item,
+    type ItemName,
     type MapName,
     Merchant,
     type MerritReason,
@@ -65,6 +66,7 @@ const testG = {
                 { id: "secondhands", position: [106, -47] },
                 { id: "citizen22", position: [0, 0] },
                 { id: "bean", position: [74, -34] },
+                { id: "premium", position: [192, -564] },
                 { id: "scrolls", position: [-465, -71] },
             ],
             safe: true,
@@ -77,7 +79,8 @@ const testG = {
     npcs: {
         bean: { moving: true, role: "events" },
         citizen22: { role: "citizen" },
-        scrolls: { items: ["scroll0", "scroll1", "scroll2", "cscroll0", "cscroll1", "cscroll2", "offering"] },
+        premium: { items: ["offering"] },
+        scrolls: { items: ["scroll0", "scroll1", "scroll2", "cscroll0", "cscroll1", "cscroll2"] },
         secondhands: { role: "secondhands" },
     },
     skills: {
@@ -844,11 +847,8 @@ test("skips uncompoundable items and withdraws multiple rednose sets", () => {
 
     const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)
 
-    // With 15 free slots (leaving >=1 empty), withdraws 3x +2, 3x +1, and 6x +0 in pack order
+    // With 15 free slots (leaving >=1 empty), withdraws 9x +0 and 3x +1 (lowest level first) in pack order
     expect(slots).toEqual([
-        ["items0", 7],
-        ["items0", 8],
-        ["items0", 9],
         ["items0", 11],
         ["items0", 12],
         ["items0", 13],
@@ -858,6 +858,199 @@ test("skips uncompoundable items and withdraws multiple rednose sets", () => {
         ["items1", 3],
         ["items1", 4],
         ["items1", 5],
+        ["items1", 6],
+        ["items1", 7],
+        ["items1", 8],
+    ])
+})
+
+test("reserves consumables for triples already in inventory", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 20
+    merchant.esize = 15
+    // Only 1 unlocked offeringp is available and it is already needed by the 3x rednose +3 in inventory
+    merchant.items = [
+        { name: "cscroll1", q: 10 },
+        { name: "offeringp", q: 1 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+    ]
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 3 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([["rednose", new Map([[3, { q: 12, inventorySpaces: 12 }]])]])
+    const reserved = new Map<ItemName, number>()
+
+    const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts, reserved)
+
+    expect(slots).toEqual([])
+    expect(reserved.get("offeringp")).toBe(1)
+})
+
+test("keeps uncompoundable inventory triples in higher-level counts", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 20
+    merchant.esize = 15
+    // Without offeringp, the 3x rednose +3 in inventory cannot compound and must still count toward numToKeep
+    merchant.items = [
+        { name: "cscroll0", q: 10 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+    ]
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "rednose", level: 4 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([
+        [
+            "rednose",
+            new Map([
+                [4, { q: 1, inventorySpaces: 1 }],
+                [3, { q: 3, inventorySpaces: 3 }],
+                [0, { q: 3, inventorySpaces: 3 }],
+            ]),
+        ],
+    ])
+
+    const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)
+
+    expect(slots).toEqual([
+        ["items0", 1],
+        ["items0", 2],
+        ["items0", 3],
+    ])
+})
+
+test("stops reserving inventory triples at numToKeep", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 20
+    merchant.esize = 12
+    // 6 copies in inventory out of 7 total at +3: only 1 triple can compound before hitting numToKeep (6)
+    merchant.items = [
+        { name: "cscroll0", q: 10 },
+        { name: "cscroll1", q: 10 },
+        { name: "offeringp", q: 5 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+        { name: "rednose", level: 3 },
+    ]
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "rednose", level: 3 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+                { name: "rednose", level: 0 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([
+        [
+            "rednose",
+            new Map([
+                [3, { q: 7, inventorySpaces: 7 }],
+                [0, { q: 3, inventorySpaces: 3 }],
+            ]),
+        ],
+    ])
+    const reserved = new Map<ItemName, number>()
+
+    const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts, reserved)
+
+    expect(reserved.get("offeringp")).toBe(1)
+    expect(slots).toEqual([
+        ["items0", 1],
+        ["items0", 2],
+        ["items0", 3],
+    ])
+})
+
+test("leaves two empty slots when both scroll and offering must be bought", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.gold = 100_000_000
+    merchant.isize = 10
+    // rednose +4 needs cscroll2 + offering, neither currently in inventory
+    merchant.items = []
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [
+                { name: "rednose", level: 4 },
+                { name: "rednose", level: 4 },
+                { name: "rednose", level: 4 },
+            ],
+        },
+    })
+    const counts: ItemCounts = new Map([["rednose", new Map([[4, { q: 10, inventorySpaces: 10 }]])]])
+
+    merchant.esize = 4
+    expect(planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)).toEqual([])
+
+    merchant.esize = 5
+    expect(planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)).toEqual([
+        ["items0", 0],
+        ["items0", 1],
+        ["items0", 2],
+    ])
+})
+
+test("matches missing-level bank copies with level-zero compounds", () => {
+    const merchant = makeMerchant()
+    merchant.map = "bank"
+    merchant.isize = 10
+    merchant.esize = 8
+    merchant.items = [{ name: "cscroll0", q: 10 }]
+    Object.defineProperty(merchant, "bank", {
+        configurable: true,
+        value: {
+            gold: 0,
+            items0: [{ name: "rednose" }, { name: "rednose", level: 0 }, { name: "rednose", level: 0 }],
+        },
+    })
+    const counts: ItemCounts = new Map([
+        [
+            "rednose",
+            new Map<number | undefined, { q: number; inventorySpaces: number }>([
+                [undefined, { q: 1, inventorySpaces: 1 }],
+                [0, { q: 6, inventorySpaces: 6 }],
+            ]),
+        ],
+    ])
+
+    const slots = planBankCompounds(merchant, DEFAULT_ITEM_CONFIG, counts)
+
+    expect(slots).toEqual([
+        ["items0", 0],
+        ["items0", 1],
+        ["items0", 2],
     ])
 })
 

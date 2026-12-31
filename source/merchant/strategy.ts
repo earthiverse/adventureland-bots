@@ -142,6 +142,17 @@ function getBankPackNumber(packName: BankPackName): number {
     return match ? Number.parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER
 }
 
+function countMissingBuyableSlots(
+    bot: Pick<Merchant, "countItem" | "items">,
+    scroll: ItemName,
+    offering: ItemName | undefined,
+): number {
+    let missingSlots = 0
+    if (bot.countItem(scroll, bot.items, { locked: false }) === 0) missingSlots += 1
+    if (offering && bot.countItem(offering, bot.items, { locked: false }) === 0) missingSlots += 1
+    return missingSlots
+}
+
 /**
  * Finds bank slots to withdraw so the merchant holds 3 upgrade-eligible copies to compound.
  */
@@ -158,16 +169,21 @@ export function findBankSlotsToCompound(
         reservedMaterials?: ReadonlyMap<ItemName, number>
     },
 ): [BankPackName, number][] {
+    const targetLevel = itemLevel ?? 0
     if (
-        !canSupplyCompoundMaterials(bot, { name: itemName, level: itemLevel }, itemConfig, options?.reservedMaterials)
+        !canSupplyCompoundMaterials(bot, { name: itemName, level: targetLevel }, itemConfig, options?.reservedMaterials)
     ) {
         return []
     }
 
-    const canUpgradePlain = wantToUpgrade(new Item({ name: itemName, level: itemLevel }, bot.G), itemConfig, itemCounts)
+    const canUpgradePlain = wantToUpgrade(
+        new Item({ name: itemName, level: targetLevel }, bot.G),
+        itemConfig,
+        itemCounts,
+    )
     const canUpgradeTitled =
         canUpgradePlain ||
-        wantToUpgrade(new Item({ name: itemName, level: itemLevel, p: "shiny" }, bot.G), itemConfig, itemCounts)
+        wantToUpgrade(new Item({ name: itemName, level: targetLevel, p: "shiny" }, bot.G), itemConfig, itemCounts)
     if (!canUpgradeTitled) return []
 
     let numHave = options?.inventoryCountOverride
@@ -175,7 +191,7 @@ export function findBankSlotsToCompound(
         numHave = 0
         for (const [, invItem] of bot.getItems()) {
             if (invItem.name !== itemName) continue
-            if (invItem.level !== itemLevel) continue
+            if ((invItem.level ?? 0) !== targetLevel) continue
             if (!wantToUpgrade(invItem, itemConfig, itemCounts)) continue
             numHave += 1
         }
@@ -188,7 +204,7 @@ export function findBankSlotsToCompound(
         for (const [packSlot, packItem] of packItems) {
             if (options?.excludedBankSlots?.has(`${packName}:${packSlot}`)) continue
             if (packItem.name !== itemName) continue
-            if (packItem.level !== itemLevel) continue
+            if ((packItem.level ?? 0) !== targetLevel) continue
             if (!wantToUpgrade(packItem, itemConfig, itemCounts)) continue
             bankSlots.push([packName, packSlot])
             if (bankSlots.length + numHave >= 3) return bankSlots
@@ -199,8 +215,8 @@ export function findBankSlotsToCompound(
 }
 
 /**
- * Plans bank withdrawals for compoundable items in round-robin passes so large backlogs drain
- * across multiple sets of 3 while leaving at least 1 empty inventory slot and respecting numToKeep.
+ * Plans bank withdrawals for compoundable items in round-robin passes (lowest level first) so
+ * large backlogs drain across multiple sets of 3 while respecting numToKeep and empty slot needs.
  */
 export function planBankCompounds(
     bot: PlanBankBot,
@@ -214,40 +230,79 @@ export function planBankCompounds(
     const bankItems = bot.getBankItems()
     const usedBankSlots = new Set<string>()
     const plannedSlots: [BankPackName, number][] = []
-    // Track partial (<3) inventory copies per item+level so later passes know no partials remain
+    // Track unreserved inventory copies per item+level so later passes know how many partials remain
     const partialInventoryCounts = new Map<string, number>()
 
-    // Account for complete triples already in inventory before planning new bank withdrawals
+    // Normalize missing levels to 0 and order levels ascending so lower levels compound first
+    for (const [itemName, levelCounts] of workingCounts) {
+        if (!bot.G.items[itemName]?.compound) continue
+
+        const mergedLevels: LevelCounts = new Map()
+        for (const [level, countData] of levelCounts) {
+            const normalizedLevel = level ?? 0
+            const existing = mergedLevels.get(normalizedLevel)
+            if (existing) {
+                existing.inventorySpaces += countData.inventorySpaces
+                existing.q += countData.q
+            } else {
+                mergedLevels.set(normalizedLevel, countData)
+            }
+        }
+        const sortedLevels: LevelCounts = new Map(
+            [...mergedLevels.entries()].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0)),
+        )
+        workingCounts.set(itemName, sortedLevels)
+    }
+
+    let minEmptySlots = 1
+
+    // Account for compoundable triples already in inventory before planning new bank withdrawals
     for (const [itemName, levelCounts] of workingCounts) {
         const gInfo = bot.G.items[itemName]
         if (!gInfo?.compound) continue
 
         const config = itemConfig[itemName]
-        for (const [itemLevel] of levelCounts) {
-            let numHave = 0
+        for (const [itemLevel, countData] of levelCounts) {
+            const level = itemLevel ?? 0
+            const eligibleInvItems: Item[] = []
             for (const [, invItem] of bot.getItems()) {
                 if (invItem.name !== itemName) continue
-                if (invItem.level !== itemLevel) continue
+                if ((invItem.level ?? 0) !== level) continue
                 if (!wantToUpgrade(invItem, config, workingCounts)) continue
-                numHave += 1
+                eligibleInvItems.push(invItem)
             }
 
-            const existingTriples = Math.floor(numHave / 3)
-            if (existingTriples > 0) {
-                const countData = levelCounts.get(itemLevel)
-                if (countData) {
-                    countData.inventorySpaces -= existingTriples * 3
-                    countData.q -= existingTriples * 3
+            let remainingInv = eligibleInvItems.length
+            while (remainingInv >= 3) {
+                const sampleItem = eligibleInvItems[eligibleInvItems.length - remainingInv]
+                if (!wantToUpgrade(sampleItem, config, workingCounts)) break
+                if (!canSupplyCompoundMaterials(bot, { name: itemName, level }, config, reservedMaterials)) break
+
+                countData.inventorySpaces -= 3
+                countData.q -= 3
+                remainingInv -= 3
+
+                const nextAction = getNextCompoundActionForItem({ name: itemName, level }, config, bot.G)
+                if (nextAction) {
+                    reserveUpgradeMaterial(bot, nextAction.scroll, reservedMaterials)
+                    if (nextAction.offering) {
+                        reserveUpgradeMaterial(bot, nextAction.offering, reservedMaterials)
+                    }
+                    minEmptySlots = Math.max(
+                        minEmptySlots,
+                        countMissingBuyableSlots(bot, nextAction.scroll, nextAction.offering),
+                    )
                 }
             }
-            partialInventoryCounts.set(`${itemName}:${itemLevel}`, numHave % 3)
+
+            partialInventoryCounts.set(`${itemName}:${level}`, remainingInv)
         }
     }
 
     let remainingEsize = bot.esize
     let madeProgress = true
 
-    while (madeProgress && remainingEsize >= 2) {
+    while (madeProgress && remainingEsize > minEmptySlots) {
         madeProgress = false
 
         for (const [itemName, levelCounts] of workingCounts) {
@@ -256,15 +311,25 @@ export function planBankCompounds(
 
             const config = itemConfig[itemName]
             for (const [itemLevel, countData] of levelCounts) {
+                const level = itemLevel ?? 0
                 if (countData.inventorySpaces < 3) continue
 
-                const key = `${itemName}:${itemLevel}`
+                const key = `${itemName}:${level}`
                 const partialHave = partialInventoryCounts.get(key) ?? 0
-                const neededFromBank = 3 - partialHave
-                // Leave at least 1 empty inventory slot after withdrawing this set
-                if (remainingEsize - neededFromBank < 1) continue
+                if (partialHave >= 3) continue // Full triple already in inventory
 
-                const bankSlots = findBankSlotsToCompound(bot, itemName, itemLevel, config, workingCounts, {
+                const neededFromBank = 3 - partialHave
+                const nextAction = getNextCompoundActionForItem({ name: itemName, level }, config, bot.G)
+                if (!nextAction) continue
+
+                // Leave at least 1 empty slot, or 2 if both scroll and offering must be bought
+                const requiredEmptySlots = Math.max(
+                    minEmptySlots,
+                    countMissingBuyableSlots(bot, nextAction.scroll, nextAction.offering),
+                )
+                if (remainingEsize - neededFromBank < requiredEmptySlots) continue
+
+                const bankSlots = findBankSlotsToCompound(bot, itemName, level, config, workingCounts, {
                     bankItems,
                     excludedBankSlots: usedBankSlots,
                     inventoryCountOverride: partialHave,
@@ -277,18 +342,16 @@ export function planBankCompounds(
                     plannedSlots.push([packName, packSlot])
                 }
                 remainingEsize -= bankSlots.length
+                minEmptySlots = requiredEmptySlots
                 partialInventoryCounts.set(key, 0)
 
                 // Reserve all 3 copies in workingCounts so later sets never drop below numToKeep
                 countData.inventorySpaces -= 3
                 countData.q -= 3
 
-                const nextAction = getNextCompoundActionForItem({ name: itemName, level: itemLevel }, config, bot.G)
-                if (nextAction) {
-                    reserveUpgradeMaterial(bot, nextAction.scroll, reservedMaterials)
-                    if (nextAction.offering) {
-                        reserveUpgradeMaterial(bot, nextAction.offering, reservedMaterials)
-                    }
+                reserveUpgradeMaterial(bot, nextAction.scroll, reservedMaterials)
+                if (nextAction.offering) {
+                    reserveUpgradeMaterial(bot, nextAction.offering, reservedMaterials)
                 }
 
                 madeProgress = true
@@ -296,7 +359,7 @@ export function planBankCompounds(
                 break
             }
 
-            if (remainingEsize < 2) break
+            if (remainingEsize <= minEmptySlots) break
         }
     }
 
