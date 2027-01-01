@@ -1,5 +1,7 @@
 import type { GData } from 'alclient';
 
+import { botsConfig } from '@/config/bots';
+import { createMonsterHuntSetup } from '@/setups/errands/monsterhunt';
 import { createRestockSetup } from '@/setups/errands/restock';
 import { arcticbeeSetups } from '@/setups/monsters/arcticbee';
 import { armadilloSetups } from '@/setups/monsters/armadillo';
@@ -39,14 +41,18 @@ import type { Setups } from '@/types/setup';
 export interface BuildSetupsOptions {
   gData: GData;
   itemsConfig: ItemsConfig;
+  enableMonsterHunts?: boolean;
 }
 
 /**
  * Assemble all setups for SetupManager after game data and item rules are ready.
  */
 export function buildSetups(options: BuildSetupsOptions): Setups {
+  const enableMonsterHunts = options.enableMonsterHunts ?? botsConfig.flags.enableMonsterHunts;
+
   return [
     createRestockSetup(options.itemsConfig),
+    ...(enableMonsterHunts ? [createMonsterHuntSetup()] : []),
     ...arcticbeeSetups,
     ...armadilloSetups,
     ...batSetups,

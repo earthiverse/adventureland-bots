@@ -1,8 +1,11 @@
 import { Constants, type PingCompensatedCharacter } from 'alclient';
 
 import type { Strategy, StrategyLoops } from '@/types/strategy';
+import { ignoreErrors } from '@/utils/errors';
 
-export class MonsterHuntStrategy<BotType extends PingCompensatedCharacter> implements Strategy<BotType> {
+export class MonsterHuntStrategy<
+  BotType extends PingCompensatedCharacter = PingCompensatedCharacter,
+> implements Strategy<BotType> {
   public readonly loops: StrategyLoops<BotType> = {
     attack: {
       fn: (bot) => this.attack(bot),
@@ -61,6 +64,12 @@ export class MonsterHuntStrategy<BotType extends PingCompensatedCharacter> imple
       } catch {
         return false;
       }
+    }
+  }
+
+  public onRemove(bot: BotType): void {
+    if (bot.smartMoving) {
+      void ignoreErrors(bot.stopSmartMove());
     }
   }
 }

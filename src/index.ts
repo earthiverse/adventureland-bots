@@ -47,7 +47,6 @@ if (itemConfigErrors.length > 0) {
 }
 
 const getBaseStrategies = createBaseStrategies({
-  enableMonsterHunts: botsConfig.flags.enableMonsterHunts,
   itemsConfig,
   partyLeader: botsConfig.partyLeader ?? botsConfig.characters[0],
 });

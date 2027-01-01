@@ -49,7 +49,7 @@ export class SetupManager {
     if (!this.isRunning) return;
 
     const allContexts = this.options.contexts ?? state.contexts;
-    const readyContexts = allContexts.filter((c) => c.bot.ready && !c.isBusy);
+    const readyContexts = allContexts.filter((c) => c.bot.ready);
     const assignedContexts = new Set<Context>();
 
     // Match each server independently so multi-bot setups never combine bots on different servers

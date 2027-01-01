@@ -3,7 +3,6 @@ import type { CharacterType } from 'alclient';
 import { AvoidDeathStrategy } from '@/strategies/avoid_death';
 import { ItemStrategy } from '@/strategies/item';
 import { LootStrategy } from '@/strategies/loot';
-import { MonsterHuntStrategy } from '@/strategies/monsterhunt';
 import { AvoidStackingStrategy } from '@/strategies/move/avoid_stacking';
 import { PartyStrategy } from '@/strategies/party';
 import { PartyHealStrategy } from '@/strategies/priest/partyheal';
@@ -17,7 +16,6 @@ import type { Strategy } from '@/types/strategy';
 export interface BaseStrategiesOptions {
   itemsConfig: ItemsConfig;
   partyLeader?: string | undefined;
-  enableMonsterHunts?: boolean;
 }
 
 /**
@@ -36,10 +34,6 @@ export function createBaseStrategies(options: BaseStrategiesOptions): (ctype: Ch
 
   if (options.partyLeader) {
     shared.push(new PartyStrategy({ partyLeader: options.partyLeader }));
-  }
-
-  if (options.enableMonsterHunts) {
-    shared.push(new MonsterHuntStrategy());
   }
 
   // Class-specific permanent strategies stay active across all setups
