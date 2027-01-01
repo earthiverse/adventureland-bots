@@ -4,6 +4,7 @@ import { state } from '@/state/state';
 import type { ItemsConfig } from '@/types/items';
 import type { Strategy, StrategyLoops } from '@/types/strategy';
 import { shouldHold } from '@/utils/items/checks';
+import { buyReplenishablesNearby } from '@/utils/items/replenish';
 
 export interface ItemStrategyOptions {
   config: ItemsConfig;
@@ -25,6 +26,7 @@ export class ItemStrategy<BotType extends PingCompensatedCharacter> implements S
   }
 
   protected async processItems(bot: BotType): Promise<void> {
+    await buyReplenishablesNearby(bot, this.options.config);
     await this.stackInventory(bot);
     await this.stackWithNearby(bot);
 

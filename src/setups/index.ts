@@ -1,5 +1,6 @@
 import type { GData } from 'alclient';
 
+import { createRestockSetup } from '@/setups/errands/restock';
 import { arcticbeeSetups } from '@/setups/monsters/arcticbee';
 import { armadilloSetups } from '@/setups/monsters/armadillo';
 import { batSetups } from '@/setups/monsters/bat';
@@ -43,8 +44,9 @@ export interface BuildSetupsOptions {
 /**
  * Assemble all setups for SetupManager after game data and item rules are ready.
  */
-export function buildSetups(_options: BuildSetupsOptions): Setups {
+export function buildSetups(options: BuildSetupsOptions): Setups {
   return [
+    createRestockSetup(options.itemsConfig),
     ...arcticbeeSetups,
     ...armadilloSetups,
     ...batSetups,

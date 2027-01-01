@@ -1,40 +1,24 @@
-import { Constants, type ItemName, type PingCompensatedCharacter } from 'alclient';
+import type { ItemName, PingCompensatedCharacter } from 'alclient';
 
+import { REGEN_ITEMS } from '@/config/items';
 import type { Strategy, StrategyLoops } from '@/types/strategy';
+
+// Never drink negative potions or rare 10k potions automatically
+const BLOCKED_POTIONS = new Set<ItemName>(['hpotx', 'mpotx', 'snakeoil']);
 
 export interface RegenStrategyOptions {
   /**
-   * Number of potions to buy for regen
-   * By default, we will buy 9999 potions
+   * Which potions to drink for regen.
+   * Defaults to REGEN_ITEMS (`hpot0`, `hpot1`, `mpot0`, `mpot1`).
    */
-  numPotionsToBuy?: number;
-
-  /**
-   * Which potions to buy for regen
-   * By default, we will buy hpot1 and mpot1
-   */
-  potionsToBuy?: ItemName[];
-
-  /**
-   * Which potions to use for regen
-   * By default, we will use hpot0, mpot0, hpot1, and mpot1
-   */
-  potionsToUse?: ItemName[];
+  potionsToUse?: readonly ItemName[];
 }
 
 export class RegenStrategy<BotType extends PingCompensatedCharacter> implements Strategy<BotType> {
-  protected options: Required<RegenStrategyOptions>;
+  protected readonly potionsToUse: readonly ItemName[];
   public readonly priority = 10;
 
   public readonly loops: StrategyLoops<BotType> = {
-    item: {
-      fn: (bot) => this.buyPotions(bot),
-      getDelay: () => 1000,
-    },
-    move: {
-      fn: (bot) => this.move(bot),
-      getDelay: () => 60_000,
-    },
     regen: {
       fn: (bot) => this.regen(bot),
       getDelay: (bot) => this.getRegenDelay(bot),
@@ -42,69 +26,8 @@ export class RegenStrategy<BotType extends PingCompensatedCharacter> implements 
   };
 
   public constructor(options: RegenStrategyOptions = {}) {
-    this.options = {
-      numPotionsToBuy: options.numPotionsToBuy ?? 9999,
-      potionsToBuy: options.potionsToBuy ?? ['hpot1', 'mpot1'],
-      potionsToUse: options.potionsToUse ?? ['hpot0', 'mpot0', 'hpot1', 'mpot1'],
-    };
-  }
-
-  protected async buyPotions(bot: BotType): Promise<false | void> {
-    const potions = this.options.potionsToBuy;
-    if (!potions.length) return; // Not buying
-    if (!bot.canBuy(potions[0]!)) return; // Can't buy potions
-
-    const maxPotions = this.options.numPotionsToBuy;
-    const itemData = bot.G.items;
-    const currentCounts = new Map(potions.map((p) => [p, bot.countItem(p)]));
-    const plannedCounts = new Map(potions.map((p) => [p, Math.min(maxPotions, currentCounts.get(p)!)]));
-
-    // Top up the potions we have the least of
-    let remainingGold = bot.gold;
-    while (remainingGold > 0) {
-      const lowestCount = Math.min(...plannedCounts.values());
-      const lowestPotions = potions.filter((p) => plannedCounts.get(p) === lowestCount);
-
-      const higherCounts = [...plannedCounts.values()].filter((c) => c > lowestCount);
-      const nextHigherCount = Math.min(maxPotions, ...higherCounts);
-
-      const gap = nextHigherCount - lowestCount;
-      const costPerRound = lowestPotions.reduce((sum, p) => sum + itemData[p].g, 0);
-      const roundsToBuy = Math.min(gap, Math.floor(remainingGold / costPerRound));
-      if (roundsToBuy <= 0) break;
-
-      for (const potion of lowestPotions) {
-        plannedCounts.set(potion, lowestCount + roundsToBuy);
-      }
-      remainingGold -= roundsToBuy * costPerRound;
-    }
-
-    // Buy potions
-    for (const potion of potions) {
-      const numToBuy = plannedCounts.get(potion)! - currentCounts.get(potion)!;
-      if (numToBuy > 0) await bot.buy(potion, numToBuy);
-    }
-  }
-
-  protected async move(bot: BotType): Promise<false | void> {
-    if (bot.isDisabled()) return; // Can't move
-    if (!this.options.potionsToBuy.length) return; // Not buying
-    const firstPotion = this.options.potionsToBuy[0]!;
-    if (bot.canBuy(firstPotion)) return; // We can buy potions where we are, no need to move
-
-    // Check if we still have potions
-    if (this.getLowestPotionToBuyCount(bot) > 10) return;
-
-    // Check if we have enough gold to buy potions
-    const averagePrice =
-      this.options.potionsToBuy.reduce((acc, potion) => acc + bot.G.items[potion].g, 0) /
-      this.options.potionsToBuy.length;
-    const numCanBuy = bot.gold / averagePrice;
-    if (numCanBuy < 50) return; // Not enough gold to buy potions
-
-    // Move to town to buy potions
-    await bot.smartMove(firstPotion, { getWithin: Constants.NPC_INTERACTION_DISTANCE });
-    return false; // Don't move anywhere until we get potions
+    const requested = options.potionsToUse ?? REGEN_ITEMS;
+    this.potionsToUse = requested.filter((potion) => !BLOCKED_POTIONS.has(potion));
   }
 
   protected async regen(bot: BotType): Promise<void> {
@@ -131,15 +54,17 @@ export class RegenStrategy<BotType extends PingCompensatedCharacter> implements 
     let bestMpSource: ItemName | 'regen_mp' = 'regen_mp';
     let bestCombinedSource: ItemName | undefined;
 
-    for (const potion of this.options.potionsToUse) {
+    for (const potion of this.potionsToUse) {
       const itemData = bot.G.items[potion];
-      if (!itemData?.gives) continue; // It's missing give information!?
+      if (!itemData?.gives) continue; // Missing restore info
+      if (itemData.gives.some(([, amount]) => amount <= 0)) continue; // Skip negative or zero-gain potions
       if (!bot.hasItem(potion)) continue; // We don't have any
+
       let hpGain = 0;
       let mpGain = 0;
       for (const [stat, amount] of itemData.gives) {
-        if (stat === 'hp') hpGain += Math.max(0, Math.min(amount, missingHP));
-        else if (stat === 'mp') mpGain += Math.max(0, Math.min(amount, missingMP));
+        if (stat === 'hp') hpGain += Math.min(amount, missingHP);
+        else if (stat === 'mp') mpGain += Math.min(amount, missingMP);
       }
       if (hpGain > bestHpGain) {
         bestHpGain = hpGain;
@@ -157,8 +82,9 @@ export class RegenStrategy<BotType extends PingCompensatedCharacter> implements 
     }
 
     // Our ratios are pretty similar, prefer both
-    if (Math.abs(hpRatio - mpRatio) < 0.25 && bestCombinedSource)
+    if (Math.abs(hpRatio - mpRatio) < 0.25 && bestCombinedSource) {
       return this.useFromSmallestStack(bot, bestCombinedSource);
+    }
 
     if (hpRatio <= mpRatio) {
       // HP ratio is the same, or lower than the MP ratio, prefer HP
@@ -172,14 +98,6 @@ export class RegenStrategy<BotType extends PingCompensatedCharacter> implements 
   protected getRegenDelay(bot: BotType): number {
     const cooldown = bot.getCooldown('use_hp');
     return cooldown > 0 ? Math.max(50, cooldown) : 250;
-  }
-
-  /**
-   * Returns the quantity of the potions we have the least of.
-   * Only considers the potions we want to buy.
-   */
-  protected getLowestPotionToBuyCount(bot: BotType): number {
-    return Math.min(9999, ...this.options.potionsToBuy.map((p) => bot.countItem(p)));
   }
 
   /**
