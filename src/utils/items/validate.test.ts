@@ -1,7 +1,7 @@
 import type { GItem, ItemName } from 'alclient';
 import { describe, expect, test } from 'bun:test';
 
-import { DEFAULT_ITEMS_CONFIG } from '@/config/items';
+import { ITEM_OVERRIDES } from '@/config/items';
 import type { ItemsConfig } from '@/types/items';
 import { buildItemsConfig, type ItemBuilderGData } from '@/utils/items/builder';
 import { type ItemValidatorGData, validateItemsConfig } from '@/utils/items/validate';
@@ -180,8 +180,8 @@ describe('validateItemsConfig', () => {
     expect(result.config.helmet).toBeUndefined();
   });
 
-  test('validates built DEFAULT_ITEMS_CONFIG with zero errors', () => {
-    // Minimal G subset covering every item referenced in DEFAULT_ITEMS_CONFIG
+  test('validates built ITEM_OVERRIDES with zero errors', () => {
+    // Minimal G subset covering every item referenced in ITEM_OVERRIDES
     const gData = {
       classes: {
         mage: { doublehand: {}, mainhand: { staff: {} }, offhand: { source: {} } },
@@ -247,7 +247,7 @@ describe('validateItemsConfig', () => {
       },
     } as unknown as ItemBuilderGData & ItemValidatorGData;
 
-    const built = buildItemsConfig(gData, DEFAULT_ITEMS_CONFIG);
+    const built = buildItemsConfig(gData, ITEM_OVERRIDES);
     const result = validateItemsConfig(built, gData);
 
     expect(result.errors).toEqual([]);

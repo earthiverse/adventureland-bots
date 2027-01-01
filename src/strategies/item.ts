@@ -1,17 +1,16 @@
 import { Constants, type PingCompensatedCharacter, Tools } from 'alclient';
 
-import { DEFAULT_ITEMS_CONFIG } from '@/config/items';
 import { state } from '@/state/state';
 import type { ItemsConfig } from '@/types/items';
 import type { Strategy, StrategyLoops } from '@/types/strategy';
 import { shouldHold } from '@/utils/items/checks';
 
 export interface ItemStrategyOptions {
-  config?: ItemsConfig | undefined;
+  config: ItemsConfig;
 }
 
 export class ItemStrategy<BotType extends PingCompensatedCharacter> implements Strategy<BotType> {
-  protected readonly options: Required<ItemStrategyOptions>;
+  protected readonly options: ItemStrategyOptions;
   public readonly priority = 60;
 
   public readonly loops: StrategyLoops<BotType> = {
@@ -21,8 +20,8 @@ export class ItemStrategy<BotType extends PingCompensatedCharacter> implements S
     },
   };
 
-  public constructor(options: ItemStrategyOptions = {}) {
-    this.options = { config: DEFAULT_ITEMS_CONFIG, ...options };
+  public constructor(options: ItemStrategyOptions) {
+    this.options = options;
   }
 
   protected async processItems(bot: BotType): Promise<void> {

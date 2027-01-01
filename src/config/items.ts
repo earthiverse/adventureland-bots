@@ -1,11 +1,11 @@
 import type { ItemName } from 'alclient';
 
-import type { ItemsConfig } from '@/types/items';
+import type { ItemsConfigOverrides } from '@/utils/items/builder';
 import { buyAtGoblinPrice, buyAtPontyPrice, craft, exchange, holdFullStack, sellToNpc } from '@/utils/items/config';
 
 export const REGEN_ITEMS: readonly ItemName[] = Object.freeze(['hpot0', 'hpot1', 'mpot0', 'mpot1'] as const);
 
-export const DEFAULT_ITEMS_CONFIG: ItemsConfig = {
+export const ITEM_OVERRIDES: ItemsConfigOverrides = {
   '5bucks': {
     buy: {
       buyPrice: 100_000_000,
@@ -99,6 +99,3 @@ export const DEFAULT_ITEMS_CONFIG: ItemsConfig = {
     },
   },
 };
-
-export const ITEMS_CONFIG: ItemsConfig = DEFAULT_ITEMS_CONFIG;
-export default ITEMS_CONFIG;

@@ -2,6 +2,7 @@ import AL from 'alclient';
 
 import { botsConfig } from './config/bots';
 import { env } from './config/env';
+import { ITEM_OVERRIDES } from './config/items';
 import { Context } from './context/context';
 import { SetupManager } from './setups/manager';
 import { arcticbeeSetups } from './setups/monsters/arcticbee';
@@ -45,6 +46,8 @@ import { AvoidStackingStrategy } from './strategies/move/avoid_stacking';
 import { PartyStrategy } from './strategies/party';
 import { RegenStrategy } from './strategies/regen';
 import { RespawnStrategy } from './strategies/respawn';
+import { buildItemsConfig } from './utils/items/builder';
+import { validateItemsConfig } from './utils/items/validate';
 
 // Shut down cleanly on SIGINT (Ctrl+C) and SIGTERM
 const shutdownHandlers: (() => void)[] = [() => state.stopAll()];
@@ -67,9 +70,23 @@ await AL.Game.login(env.EMAIL, env.PASSWORD, env.MONGO_URI, true);
 await AL.Game.getGData(true);
 await AL.Pathfinder.prepare(AL.Game.G);
 
+// Build and check item rules from game data and manual overrides
+const builtItemsConfig = buildItemsConfig(AL.Game.G, ITEM_OVERRIDES);
+const {
+  config: itemsConfig,
+  errors: itemConfigErrors,
+  warnings: itemConfigWarnings,
+} = validateItemsConfig(builtItemsConfig, AL.Game.G);
+for (const warning of itemConfigWarnings) {
+  console.warn(`[ItemsConfig] ${warning}`);
+}
+if (itemConfigErrors.length > 0) {
+  throw new Error(`Invalid items config:\n${itemConfigErrors.join('\n')}`);
+}
+
 const AVOID_DEATH_STRATEGY = new AvoidDeathStrategy();
 const AVOID_STACKING_STRATEGY = new AvoidStackingStrategy();
-const ITEM_STRATEGY = new ItemStrategy();
+const ITEM_STRATEGY = new ItemStrategy({ config: itemsConfig });
 const LOOT_STRATEGY = new LootStrategy();
 const MONSTER_HUNT_STRATEGY = new MonsterHuntStrategy();
 const partyLeader = botsConfig.partyLeader ?? botsConfig.characters[0];
