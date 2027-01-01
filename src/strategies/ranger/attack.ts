@@ -21,7 +21,7 @@ export class RangerAttackStrategy extends AttackStrategy<Ranger, RangerAttackStr
   protected tryMultishot(bot: Ranger, courageBudget: CourageBudget): boolean {
     if (this.options.disableMultiShot) return false;
     if (!bot.canUse('3shot')) return false;
-    if (bot.mp < bot.G.skills['3shot'].mp_cost! + (this.options.reserveMp ?? 0)) return false;
+    if (bot.mp < (bot.G.skills['3shot'].mp ?? 0) + (this.options.reserveMp ?? 0)) return false;
 
     const potentialTargets = this.getEntities(bot, {
       canDamage: '3shot',
@@ -29,7 +29,7 @@ export class RangerAttackStrategy extends AttackStrategy<Ranger, RangerAttackStr
     });
     if (potentialTargets.length < 3) return false; // Not enough targets
 
-    const can5Shot = bot.canUse('5shot') && bot.mp >= bot.G.skills['5shot'].mp_cost! + (this.options.reserveMp ?? 0);
+    const can5Shot = bot.canUse('5shot') && bot.mp >= (bot.G.skills['5shot'].mp ?? 0) + (this.options.reserveMp ?? 0);
 
     const courage3: CourageBudget = { ...courageBudget };
     const courage5: CourageBudget = { ...courageBudget };
@@ -91,7 +91,7 @@ export class RangerAttackStrategy extends AttackStrategy<Ranger, RangerAttackStr
   protected trySuperShot(bot: Ranger, courageBudget: CourageBudget): boolean {
     if (this.options.disableSuperShot) return false;
     if (!bot.canUse('supershot')) return false;
-    if (bot.mp < bot.G.skills.supershot.mp_cost! + (this.options.reserveMp ?? 0)) return false;
+    if (bot.mp < (bot.G.skills.supershot.mp ?? 0) + (this.options.reserveMp ?? 0)) return false;
 
     const target = this.getEntity(bot, { canDamage: 'supershot', withinRange: 'supershot' });
     if (!target) return false; // No target

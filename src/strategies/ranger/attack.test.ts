@@ -39,9 +39,9 @@ describe('RangerAttackStrategy', () => {
         fiveShot: fiveShotMock,
         G: {
           skills: {
-            '3shot': { mp_cost: 20 },
-            '5shot': { mp_cost: 30 },
-            supershot: { mp_cost: 400 },
+            '3shot': { mp: 20 },
+            '5shot': { mp: 30 },
+            supershot: { mp: 400 },
           },
         } as unknown as GData,
         getEntities: () => [dyingTarget, survivingTarget1, survivingTarget2],
@@ -79,9 +79,9 @@ describe('RangerAttackStrategy', () => {
         fiveShot: mock(() => Promise.resolve([])),
         G: {
           skills: {
-            '3shot': { mp_cost: 20 },
-            '5shot': { mp_cost: 30 },
-            supershot: { mp_cost: 400 },
+            '3shot': { mp: 20 },
+            '5shot': { mp: 30 },
+            supershot: { mp: 400 },
           },
         } as unknown as GData,
         getEntities: () => [dyingTarget, survivingTarget1, survivingTarget2],
@@ -121,9 +121,9 @@ describe('RangerAttackStrategy', () => {
         fiveShot: fiveShotMock,
         G: {
           skills: {
-            '3shot': { mp_cost: 20 },
-            '5shot': { mp_cost: 30 },
-            supershot: { mp_cost: 400 },
+            '3shot': { mp: 20 },
+            '5shot': { mp: 30 },
+            supershot: { mp: 400 },
           },
         } as unknown as GData,
         getEntities: () => [dyingTarget, ...survivingTargets],
@@ -164,9 +164,9 @@ describe('RangerAttackStrategy', () => {
         fiveShot: fiveShotMock,
         G: {
           skills: {
-            '3shot': { mp_cost: 20 },
-            '5shot': { mp_cost: 30 },
-            supershot: { mp_cost: 400 },
+            '3shot': { mp: 20 },
+            '5shot': { mp: 30 },
+            supershot: { mp: 400 },
           },
         } as unknown as GData,
         getEntities: () => [dyingTarget, ...survivingTargets],
@@ -202,9 +202,9 @@ describe('RangerAttackStrategy', () => {
         fiveShot: fiveShotMock,
         G: {
           skills: {
-            '3shot': { mp_cost: 20 },
-            '5shot': { mp_cost: 30 },
-            supershot: { mp_cost: 400 },
+            '3shot': { mp: 20 },
+            '5shot': { mp: 30 },
+            supershot: { mp: 400 },
           },
         } as unknown as GData,
         getEntities: () => [hybridTarget, survivingTarget1, survivingTarget2],
@@ -241,9 +241,9 @@ describe('RangerAttackStrategy', () => {
         fiveShot: mock(() => Promise.resolve([])),
         G: {
           skills: {
-            '3shot': { mp_cost: 20 },
-            '5shot': { mp_cost: 30 },
-            supershot: { mp_cost: 400 },
+            '3shot': { mp: 20 },
+            '5shot': { mp: 30 },
+            supershot: { mp: 400 },
           },
         } as unknown as GData,
         getEntities: () => targets,
@@ -257,6 +257,115 @@ describe('RangerAttackStrategy', () => {
       await strategy.loops.attack?.fn(bot);
 
       expect(threeShotMock).not.toHaveBeenCalled();
+      expect(basicAttackMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('skips 3shot when MP falls below skill cost plus reserveMp', async () => {
+      const strategy = new RangerAttackStrategy({ reserveMp: 100 });
+      const threeShotMock = mock(() => Promise.resolve([]));
+      const basicAttackMock = mock(() => Promise.resolve('p_basic'));
+      const targets = [createMockEntity('m1', 20), createMockEntity('m2', 20), createMockEntity('m3', 20)];
+
+      // 3shot costs 200 MP + 100 reserveMp = 300 MP required; bot has 299 MP
+      const bot = {
+        basicAttack: basicAttackMock,
+        calculateTargets: () => ({ magical: 0, physical: 0, pure: 0 }),
+        canKillInOneShot: () => true,
+        canUse: (skill: string) => skill === '3shot' || skill === 'attack',
+        courage: 10,
+        fiveShot: mock(() => Promise.resolve([])),
+        G: {
+          skills: {
+            '3shot': { mp: 200 },
+            '5shot': { mp: 320 },
+            supershot: { mp: 400 },
+          },
+        } as unknown as GData,
+        getEntities: () => targets,
+        mcourage: 0,
+        mp: 299,
+        pcourage: 0,
+        targets: 0,
+        threeShot: threeShotMock,
+      } as unknown as Ranger;
+
+      await strategy.loops.attack?.fn(bot);
+
+      expect(threeShotMock).not.toHaveBeenCalled();
+      expect(basicAttackMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('falls back from 5shot to 3shot when MP covers 3shot but not 5shot plus reserveMp', async () => {
+      const strategy = new RangerAttackStrategy({ reserveMp: 100 });
+      const threeShotMock = mock(() => Promise.resolve(['p1', 'p2', 'p3']));
+      const fiveShotMock = mock(() => Promise.resolve([]));
+      const targets = [
+        createMockEntity('m1', 20),
+        createMockEntity('m2', 20),
+        createMockEntity('m3', 20),
+        createMockEntity('m4', 20),
+        createMockEntity('m5', 20),
+      ];
+
+      // 3shot needs 300 MP, 5shot needs 420 MP; bot has 400 MP
+      const bot = {
+        calculateTargets: () => ({ magical: 0, physical: 0, pure: 0 }),
+        canKillInOneShot: () => true,
+        canUse: (skill: string) => skill === '5shot' || skill === '3shot',
+        courage: 10,
+        fiveShot: fiveShotMock,
+        G: {
+          skills: {
+            '3shot': { mp: 200 },
+            '5shot': { mp: 320 },
+            supershot: { mp: 400 },
+          },
+        } as unknown as GData,
+        getEntities: () => targets,
+        mcourage: 0,
+        mp: 400,
+        pcourage: 0,
+        targets: 0,
+        threeShot: threeShotMock,
+      } as unknown as Ranger;
+
+      await strategy.loops.attack?.fn(bot);
+
+      expect(fiveShotMock).not.toHaveBeenCalled();
+      expect(threeShotMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('skips supershot when MP falls below skill cost plus reserveMp', async () => {
+      const strategy = new RangerAttackStrategy({ disableMultiShot: true, reserveMp: 100 });
+      const superShotMock = mock(() => Promise.resolve('p_super'));
+      const basicAttackMock = mock(() => Promise.resolve('p_basic'));
+      const target = createMockEntity('m1', 500);
+
+      // supershot costs 400 MP + 100 reserveMp = 500 MP required; bot has 499 MP
+      const bot = {
+        basicAttack: basicAttackMock,
+        calculateTargets: () => ({ magical: 0, physical: 0, pure: 0 }),
+        canKillInOneShot: () => false,
+        canUse: (skill: string) => skill === 'supershot' || skill === 'attack',
+        courage: 10,
+        G: {
+          skills: {
+            '3shot': { mp: 200 },
+            '5shot': { mp: 320 },
+            supershot: { mp: 400 },
+          },
+        } as unknown as GData,
+        getEntities: () => [target],
+        mcourage: 0,
+        mp: 499,
+        pcourage: 0,
+        superShot: superShotMock,
+        targets: 0,
+      } as unknown as Ranger;
+
+      await strategy.loops.attack?.fn(bot);
+
+      expect(superShotMock).not.toHaveBeenCalled();
       expect(basicAttackMock).toHaveBeenCalledTimes(1);
     });
   });
