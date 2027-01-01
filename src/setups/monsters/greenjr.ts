@@ -1,20 +1,25 @@
-import { AttackStrategy } from '@/strategies/attack';
+import { createAttackStrategy } from '@/setups/class_strategies';
+import type { MonsterSetupOverride } from '@/setups/monsters/generate';
 import { BasicMoveStrategy } from '@/strategies/move/basic';
-import type { Setups } from '@/types/setup';
+import { COMBAT_CLASSES, type Setups } from '@/types/setup';
 import { getPriority } from '@/utils/priority';
 
-const GREENJR_ATTACK_STRATEGY = new AttackStrategy({ type: 'greenjr' });
 const GREENJR_MOVE_STRATEGY = new BasicMoveStrategy({ type: 'greenjr' });
-
-// TODO: Actual strategies per class
 
 export const greenjrSetups: Setups = [
   {
-    priority: (bots) => getPriority(bots, { typeList: ['greenjr'] }),
     configs: [
       {
-        strategies: [GREENJR_ATTACK_STRATEGY, GREENJR_MOVE_STRATEGY],
+        ctype: COMBAT_CLASSES,
+        strategies: (ctype) => [createAttackStrategy(ctype, { type: 'greenjr' }), GREENJR_MOVE_STRATEGY],
       },
     ],
+    name: 'greenjr',
+    priority: (bots) => getPriority(bots, { typeList: ['greenjr'] }),
   },
 ];
+
+export const greenjrOverride: MonsterSetupOverride = {
+  monsters: ['greenjr'],
+  setups: greenjrSetups,
+};

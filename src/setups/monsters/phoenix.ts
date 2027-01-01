@@ -1,33 +1,25 @@
-import { AttackStrategy } from '@/strategies/attack';
+import { createAttackStrategy } from '@/setups/class_strategies';
+import type { MonsterSetupOverride } from '@/setups/monsters/generate';
 import { BasicMoveStrategy } from '@/strategies/move/basic';
-import { RangerAttackStrategy } from '@/strategies/ranger/attack';
-import type { Setups } from '@/types/setup';
+import { COMBAT_CLASSES, type Setups } from '@/types/setup';
 import { getPriority } from '@/utils/priority';
 
-const PHOENIX_ATTACK_STRATEGY = new AttackStrategy({ type: 'phoenix' });
-const PHOENIX_RANGER_ATTACK_STRATEGY = new RangerAttackStrategy({ type: 'phoenix' });
 const PHOENIX_MOVE_STRATEGY = new BasicMoveStrategy({ type: 'phoenix' });
 
-// TODO: Actual strategies per class
-
 export const phoenixSetups: Setups = [
-  // Ranger
   {
-    priority: (bots) => 1 + getPriority(bots, { typeList: ['phoenix'] }),
     configs: [
       {
-        ctype: 'ranger',
-        strategies: [PHOENIX_RANGER_ATTACK_STRATEGY, PHOENIX_MOVE_STRATEGY],
+        ctype: COMBAT_CLASSES,
+        strategies: (ctype) => [createAttackStrategy(ctype, { type: 'phoenix' }), PHOENIX_MOVE_STRATEGY],
       },
     ],
-  },
-
-  {
+    name: 'phoenix',
     priority: (bots) => getPriority(bots, { typeList: ['phoenix'] }),
-    configs: [
-      {
-        strategies: [PHOENIX_ATTACK_STRATEGY, PHOENIX_MOVE_STRATEGY],
-      },
-    ],
   },
 ];
+
+export const phoenixOverride: MonsterSetupOverride = {
+  monsters: ['phoenix'],
+  setups: phoenixSetups,
+};

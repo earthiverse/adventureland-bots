@@ -1,54 +1,63 @@
 import type { PingCompensatedCharacter } from 'alclient';
 
-import { AttackStrategy } from '@/strategies/attack';
+import { createAttackStrategy } from '@/setups/class_strategies';
+import type { MonsterSetupOverride } from '@/setups/monsters/generate';
 import { HoldPositionMoveStrategy } from '@/strategies/move/hold_position';
-import { RangerAttackStrategy } from '@/strategies/ranger/attack';
 import { ScareStrategy } from '@/strategies/scare';
-import type { Setups } from '@/types/setup';
+import { COMBAT_CLASSES, type Setups } from '@/types/setup';
 import { getPriority } from '@/utils/priority';
 import { furthestPrioritization } from '@/utils/targeting';
 
-const PRAT_ATTACK_STRATEGY = new AttackStrategy({ prioritization: furthestPrioritization, type: 'prat' });
-const PRAT_RANGER_ATTACK_STRATEGY = new RangerAttackStrategy({ type: 'prat' });
 const PRAT_HOLD_1_MOVE_STRATEGY = new HoldPositionMoveStrategy({ location: { map: 'level1', x: -281, y: 541 } });
 const PRAT_HOLD_2_MOVE_STRATEGY = new HoldPositionMoveStrategy({ location: { map: 'level1', x: -327, y: 557 } });
 const PRAT_SCARE_STRATEGY = new ScareStrategy({
   condition: (bot) =>
-    !!bot.getEntity({
-      type: 'prat',
-      canWalkTo: true,
-      returnNearest: true,
-      withinRange: bot.G.monsters.prat.range + 30,
-    }),
+    Boolean(
+      bot.getEntity({
+        canWalkTo: true,
+        returnNearest: true,
+        type: 'prat',
+        withinRange: bot.G.monsters.prat.range + 30,
+      }),
+    ),
 });
 
-const require = (bot: PingCompensatedCharacter): boolean => bot.range > bot.G.monsters.prat.range + 25; // Enough range to kite
+const NON_RANGER_COMBAT_CLASSES = COMBAT_CLASSES.filter((ctype) => ctype !== 'ranger');
 
-// TODO: Actual strategies per class
-// TODO: Remove cheese move strategy,
-//       Add a scare if close strategy
+const require = (bot: PingCompensatedCharacter): boolean => bot.range > bot.G.monsters.prat.range + 25;
+
+// TODO: Remove cheese move strategy, add a scare if close strategy
 
 export const pratSetups: Setups = [
-  // Ranger
   {
-    priority: (bots) => 1 + getPriority(bots, { typeList: ['prat'] }),
     configs: [
       {
         ctype: 'ranger',
         require,
-        strategies: [PRAT_SCARE_STRATEGY, PRAT_RANGER_ATTACK_STRATEGY, PRAT_HOLD_1_MOVE_STRATEGY],
+        strategies: [PRAT_SCARE_STRATEGY, createAttackStrategy('ranger', { type: 'prat' }), PRAT_HOLD_1_MOVE_STRATEGY],
       },
     ],
-  },
-
-  // Any
-  {
+    name: 'prat (ranger)',
     priority: (bots) => getPriority(bots, { typeList: ['prat'] }),
+  },
+  {
     configs: [
       {
+        ctype: NON_RANGER_COMBAT_CLASSES,
         require,
-        strategies: [PRAT_SCARE_STRATEGY, PRAT_ATTACK_STRATEGY, PRAT_HOLD_2_MOVE_STRATEGY],
+        strategies: (ctype) => [
+          PRAT_SCARE_STRATEGY,
+          createAttackStrategy(ctype, { prioritization: furthestPrioritization, type: 'prat' }),
+          PRAT_HOLD_2_MOVE_STRATEGY,
+        ],
       },
     ],
+    name: 'prat',
+    priority: (bots) => getPriority(bots, { typeList: ['prat'] }),
   },
 ];
+
+export const pratOverride: MonsterSetupOverride = {
+  monsters: ['prat'],
+  setups: pratSetups,
+};

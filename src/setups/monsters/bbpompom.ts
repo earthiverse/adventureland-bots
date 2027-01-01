@@ -1,27 +1,32 @@
-import { AttackStrategy } from '@/strategies/attack';
+import { createAttackStrategy } from '@/setups/class_strategies';
+import type { MonsterSetupOverride } from '@/setups/monsters/generate';
 import { BasicMoveStrategy } from '@/strategies/move/basic';
-import type { Setups } from '@/types/setup';
+import { type CharacterConfig, COMBAT_CLASSES, type Setups } from '@/types/setup';
 import { getPriority } from '@/utils/priority';
 
-const BBPOMPOM_ATTACK_STRATEGY = new AttackStrategy({ type: 'bbpompom' });
 const BBPOMPOM_MOVE_STRATEGY = new BasicMoveStrategy({ type: 'bbpompom' });
 
-const BBPOMPOM_CONFIG = {
-  strategies: [BBPOMPOM_ATTACK_STRATEGY, BBPOMPOM_MOVE_STRATEGY],
+const BBPOMPOM_DPS_CONFIG: CharacterConfig = {
+  ctype: COMBAT_CLASSES,
+  strategies: (ctype) => [createAttackStrategy(ctype, { type: 'bbpompom' }), BBPOMPOM_MOVE_STRATEGY],
 };
-
-// TODO: Actual strategies per class
 
 export const bbpompomSetups: Setups = [
   {
-    priority: (bots) => getPriority(bots, { typeList: ['bbpompom'] }),
     configs: [
       {
         ctype: 'priest',
-        strategies: [BBPOMPOM_ATTACK_STRATEGY, BBPOMPOM_MOVE_STRATEGY],
+        strategies: [createAttackStrategy('priest', { type: 'bbpompom' }), BBPOMPOM_MOVE_STRATEGY],
       },
-      BBPOMPOM_CONFIG,
-      BBPOMPOM_CONFIG,
+      BBPOMPOM_DPS_CONFIG,
+      BBPOMPOM_DPS_CONFIG,
     ],
+    name: 'bbpompom',
+    priority: (bots) => getPriority(bots, { typeList: ['bbpompom'] }),
   },
 ];
+
+export const bbpompomOverride: MonsterSetupOverride = {
+  monsters: ['bbpompom'],
+  setups: bbpompomSetups,
+};

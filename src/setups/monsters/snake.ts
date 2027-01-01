@@ -1,35 +1,27 @@
-import { AttackStrategy } from '@/strategies/attack';
+import { createAttackStrategy } from '@/setups/class_strategies';
+import type { MonsterSetupOverride } from '@/setups/monsters/generate';
 import { BasicMoveStrategy } from '@/strategies/move/basic';
-import { RangerAttackStrategy } from '@/strategies/ranger/attack';
-import type { Setups } from '@/types/setup';
+import { COMBAT_CLASSES, type Setups } from '@/types/setup';
 import { getPriority } from '@/utils/priority';
 
-const SNAKE_ATTACK_STRATEGY = new AttackStrategy({ typeList: ['osnake', 'snake'] });
-const SNAKE_RANGER_ATTACK_STRATEGY = new RangerAttackStrategy({ typeList: ['osnake', 'snake'] });
 const SNAKE_MOVE_STRATEGY = new BasicMoveStrategy({ typeList: ['osnake', 'snake'] });
 
 // TODO: Prioritize osnakes
-// TODO: Actual strategies per class
 
 export const snakeSetups: Setups = [
-  // Ranger
   {
-    priority: (bots) => 1 + getPriority(bots, { typeList: ['osnake', 'snake'] }),
     configs: [
       {
-        ctype: 'ranger',
-        strategies: [SNAKE_RANGER_ATTACK_STRATEGY, SNAKE_MOVE_STRATEGY],
+        ctype: COMBAT_CLASSES,
+        strategies: (ctype) => [createAttackStrategy(ctype, { typeList: ['osnake', 'snake'] }), SNAKE_MOVE_STRATEGY],
       },
     ],
-  },
-
-  // Any
-  {
+    name: 'snake',
     priority: (bots) => getPriority(bots, { typeList: ['osnake', 'snake'] }),
-    configs: [
-      {
-        strategies: [SNAKE_ATTACK_STRATEGY, SNAKE_MOVE_STRATEGY],
-      },
-    ],
   },
 ];
+
+export const snakeOverride: MonsterSetupOverride = {
+  monsters: ['osnake', 'snake'],
+  setups: snakeSetups,
+};
