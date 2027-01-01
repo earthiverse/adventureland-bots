@@ -40,9 +40,13 @@ function isAutoGeneratableMonster(monsterName: MonsterName, gMonster: GMonster |
   return true;
 }
 
+// Physical attacks miss almost every hit above this evasion threshold (for example frog at 99%)
+const HIGH_EVASION_THRESHOLD = 95;
+
 function passesMonsterGuards(bot: PingCompensatedCharacter, gMonster: GMonster): boolean {
   if (gMonster.dreturn && !canAvoidDreturn(bot)) return false;
   if (gMonster.reflection && !canAvoidReflection(bot)) return false;
+  if ((gMonster.evasion ?? 0) >= HIGH_EVASION_THRESHOLD && bot.damage_type === 'physical') return false;
   return true;
 }
 

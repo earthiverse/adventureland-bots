@@ -143,6 +143,28 @@ describe('generateMonsterSetups', () => {
     expect(matchesSetup(iceroamerSetup, ranger)).toBe(true);
   });
 
+  test('blocks physical bots when monster evasion is 95 or higher', () => {
+    const gData = createMockGData(
+      {
+        frog: { attack: 24, damage_type: 'physical', evasion: 99, frequency: 0.5, range: 15, speed: 10, xp: 100 },
+        ghost: { attack: 20, damage_type: 'magical', evasion: 80, frequency: 0.5, range: 20, speed: 10, xp: 100 },
+      },
+      {
+        main: { monsters: [{ type: 'frog' }, { type: 'ghost' }] },
+      },
+    );
+    const setups = generateMonsterSetups(gData);
+    const frogSetup = setups.find((setup) => setup.name === 'frog')!;
+    const ghostSetup = setups.find((setup) => setup.name === 'ghost')!;
+
+    const ranger = createMockBot(gData, { damage_type: 'physical', range: 180 });
+    const mage = createMockBot(gData, { damage_type: 'magical', range: 180 });
+
+    expect(matchesSetup(frogSetup, ranger)).toBe(false);
+    expect(matchesSetup(frogSetup, mage)).toBe(true);
+    expect(matchesSetup(ghostSetup, ranger)).toBe(true);
+  });
+
   test('replaces generated setups by default unless keepGenerated is true', () => {
     const gData = createMockGData(
       {
