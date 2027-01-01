@@ -1,6 +1,7 @@
 import type { CharacterType } from 'alclient';
 
 import type { ItemLike, ItemsConfig, Price } from '@/types/items';
+import { getPriceForLevel, type ItemPriceGData, resolveItemPrice } from '@/utils/items/price';
 
 /**
  * If false, we should not hold the item.
@@ -20,11 +21,22 @@ export const shouldHold = (item: ItemLike, characterType: CharacterType, config:
     : (holdConfig.position ?? true);
 };
 
-export const shouldSell = (item: ItemLike, price: Price, config: ItemsConfig): boolean => {
+export const shouldSell = (item: ItemLike, price: Price, config: ItemsConfig, gData: ItemPriceGData): boolean => {
+  if (item.l) return false; // Locked items cannot be sold
+
   const itemConfig = config[item.name];
-  if (!itemConfig) return false; // No config
-  if (!itemConfig.sell) return false; // No sell config
+  if (!itemConfig?.sell) return false; // No sell config
 
   const sellConfig = itemConfig.sell;
-  return false; // TODO: FINISH
+  const configuredPrice = getPriceForLevel(sellConfig.sellPrice, item.level ?? 0);
+  if (configuredPrice === undefined) return false; // Level is not configured to sell
+
+  let minimumPrice = resolveItemPrice(item, configuredPrice, gData);
+  if (item.p) {
+    if (sellConfig.specialMultiplier === undefined) return false; // Protect special items by default
+    minimumPrice = Math.round(minimumPrice * sellConfig.specialMultiplier);
+  }
+
+  const offeredPrice = resolveItemPrice(item, price, gData);
+  return offeredPrice >= minimumPrice;
 };
