@@ -1,10 +1,10 @@
 import { createAttackStrategy } from '@/setups/class_strategies';
 import type { MonsterSetupOverride } from '@/setups/monsters/generate';
-import { BasicMoveStrategy } from '@/strategies/move/basic';
+import { ImprovedMoveStrategy } from '@/strategies/move/improved';
 import { COMBAT_CLASSES, type Setups } from '@/types/setup';
 import { getPriority } from '@/utils/priority';
 
-const TARGETR750_MOVE_STRATEGY = new BasicMoveStrategy({ type: 'target_r750' });
+const TARGETR750_MOVE_STRATEGY = new ImprovedMoveStrategy({ type: 'target_r750' });
 
 export const targetr750Setups: Setups = [
   {

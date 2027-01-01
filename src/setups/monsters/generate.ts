@@ -1,7 +1,7 @@
 import { Constants, type GData, type GMonster, type MonsterName, type PingCompensatedCharacter } from 'alclient';
 
 import { createAttackStrategy } from '@/setups/class_strategies';
-import { BasicMoveStrategy } from '@/strategies/move/basic';
+import { ImprovedMoveStrategy } from '@/strategies/move/improved';
 import { KiteMoveStrategy } from '@/strategies/move/kite';
 import { COMBAT_CLASSES, type Setup, type Setups } from '@/types/setup';
 import { canAvoidDreturn, canAvoidReflection, canKite, canSurviveKiteHit, canTankMonster } from '@/utils/combat';
@@ -42,6 +42,8 @@ function isAutoGeneratableMonster(monsterName: MonsterName, gMonster: GMonster |
 
 // Physical attacks miss almost every hit above this evasion threshold (for example frog at 99%)
 const HIGH_EVASION_THRESHOLD = 95;
+// Spread out across lower-HP monsters that die quickly; keep high-HP spawns grouped
+const MAX_SPREAD_MONSTER_HP = 5000;
 
 function passesMonsterGuards(bot: PingCompensatedCharacter, gMonster: GMonster): boolean {
   if (gMonster.dreturn && !canAvoidDreturn(bot)) return false;
@@ -51,7 +53,8 @@ function passesMonsterGuards(bot: PingCompensatedCharacter, gMonster: GMonster):
 }
 
 function createGeneratedMonsterSetups(monsterName: MonsterName, gMonster: GMonster): Setups {
-  const basicMove = new BasicMoveStrategy({ type: monsterName });
+  const spread = gMonster.hp <= MAX_SPREAD_MONSTER_HP ? 'auto' : false;
+  const improvedMove = new ImprovedMoveStrategy({ spread, type: monsterName });
   const priority = (bots: PingCompensatedCharacter[]): number => getPriority(bots, { typeList: [monsterName] });
 
   const tankSetup: Setup = {
@@ -59,7 +62,7 @@ function createGeneratedMonsterSetups(monsterName: MonsterName, gMonster: GMonst
       {
         ctype: COMBAT_CLASSES,
         require: (bot) => passesMonsterGuards(bot, gMonster) && canTankMonster(bot, monsterName),
-        strategies: (ctype) => [createAttackStrategy(ctype, { type: monsterName }), basicMove],
+        strategies: (ctype) => [createAttackStrategy(ctype, { type: monsterName }), improvedMove],
       },
     ],
     name: monsterName,

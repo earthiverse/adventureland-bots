@@ -1,9 +1,24 @@
-import { type Entity, type IPosition, type MonsterName, type PingCompensatedCharacter, Tools } from 'alclient';
+import {
+  type Entity,
+  type GetEntitiesFilters,
+  type IPosition,
+  type MonsterName,
+  type PingCompensatedCharacter,
+  Tools,
+} from 'alclient';
 
 import { state } from '@/state/state';
 import type { Strategy, StrategyLoops } from '@/types/strategy';
 import { ignoreErrors } from '@/utils/errors';
 import { findContextSteeringStep, type KiteDirection } from '@/utils/kiting';
+import {
+  collectMonsterSpawns,
+  moveToOffscreenOrSpawn,
+  normalizeMonsterTypes,
+  type PositionOffset,
+  sortSpawnsForBot,
+  sortTargetsByPriority,
+} from '@/utils/movement';
 
 export interface KiteMoveStrategyOptions {
   type?: MonsterName | undefined;
@@ -13,6 +28,10 @@ export interface KiteMoveStrategyOptions {
   moveThreshold?: number | undefined;
   /** Distance from spawn center before the tether gently pulls the bot back. */
   maxSpawnDrift?: number | undefined;
+  /** Position to wait at instead of monster spawns when no targets are visible. */
+  idlePosition?: IPosition | undefined;
+  /** Coordinate offset applied to spawn or idle waiting positions. */
+  offset?: PositionOffset | undefined;
 }
 
 interface SpawnArea {
@@ -57,7 +76,12 @@ function findNearestSpawnArea(
 export class KiteMoveStrategy<
   BotType extends PingCompensatedCharacter = PingCompensatedCharacter,
 > implements Strategy<BotType> {
+  public readonly types: MonsterName[];
+
   protected readonly headings = new Map<string, KiteDirection>();
+  // Resolved lazily because strategies are often constructed before Pathfinder.prepare runs
+  protected baseSpawns: IPosition[] | undefined;
+  protected readonly botSpawns = new Map<string, IPosition[]>();
 
   public readonly loops: StrategyLoops<BotType> = {
     move: {
@@ -66,17 +90,24 @@ export class KiteMoveStrategy<
     },
   };
 
-  public constructor(protected readonly options: KiteMoveStrategyOptions = {}) {}
+  public constructor(protected readonly options: KiteMoveStrategyOptions = {}) {
+    this.types = normalizeMonsterTypes(options.type, options.typeList);
+  }
+
+  public onApply(bot: BotType): void {
+    this.botSpawns.set(bot.id, sortSpawnsForBot(bot, this.getBaseSpawns()));
+  }
 
   protected async move(bot: BotType): Promise<void> {
     if (bot.isDisabled()) return;
 
     const target = this.getTarget(bot);
     if (!target) {
-      const spawnMonster = this.options.type ?? this.options.typeList?.[0];
-      if (spawnMonster && !bot.smartMoving) {
-        void ignoreErrors(bot.smartMove(spawnMonster, { getWithin: 50 }));
-      }
+      await moveToOffscreenOrSpawn(bot, {
+        entityFilters: this.getEntityFilters(),
+        getSpawns: () => this.getSpawnsForBot(bot),
+        types: this.types,
+      });
       return;
     }
 
@@ -84,6 +115,7 @@ export class KiteMoveStrategy<
       if (!bot.smartMoving) {
         void ignoreErrors(
           bot.smartMove(target, {
+            avoidTownWarps: bot.targets > 0,
             getWithin: Math.max(50, bot.range - 25),
             useBlink: true,
           }),
@@ -133,24 +165,46 @@ export class KiteMoveStrategy<
     }
   }
 
-  protected getTarget(bot: BotType): Entity | undefined {
-    const ignoreIDs = [...state.ignoredMonsters.keys()];
-    const aggroTarget = bot.getEntity({
-      couldGiveCredit: true,
-      ignoreIDs,
-      returnNearest: true,
-      targetingMe: true,
+  protected getEntityFilters(): GetEntitiesFilters {
+    return {
+      ignoreIDs: [...state.ignoredMonsters.keys()],
       type: this.options.type,
       typeList: this.options.typeList,
-    });
-    if (aggroTarget) return aggroTarget;
+    };
+  }
 
-    return bot.getEntity({
-      ignoreIDs,
-      returnNearest: true,
-      type: this.options.type,
-      typeList: this.options.typeList,
+  protected getBaseSpawns(): IPosition[] {
+    if (!this.baseSpawns) {
+      this.baseSpawns = collectMonsterSpawns(this.types, {
+        idlePosition: this.options.idlePosition,
+        offset: this.options.offset,
+      });
+    }
+    return this.baseSpawns;
+  }
+
+  protected getSpawnsForBot(bot: BotType): IPosition[] {
+    const existing = this.botSpawns.get(bot.id);
+    if (existing) return existing;
+
+    const sorted = sortSpawnsForBot(bot, this.getBaseSpawns());
+    this.botSpawns.set(bot.id, sorted);
+    return sorted;
+  }
+
+  protected getTarget(bot: BotType): Entity | undefined {
+    const baseFilters = this.getEntityFilters();
+    const aggroTargets = bot.getEntities({
+      ...baseFilters,
+      couldGiveCredit: true,
+      targetingMe: true,
     });
+    if (aggroTargets.length > 0) {
+      return sortTargetsByPriority(bot, aggroTargets, this.types)[0];
+    }
+
+    const visibleTargets = bot.getEntities(baseFilters);
+    return sortTargetsByPriority(bot, visibleTargets, this.types)[0];
   }
 
   /**
@@ -168,6 +222,7 @@ export class KiteMoveStrategy<
 
   public onRemove(bot: BotType): void {
     this.headings.delete(bot.id);
+    this.botSpawns.delete(bot.id);
     if (bot.smartMoving) {
       void ignoreErrors(bot.stopSmartMove());
     }

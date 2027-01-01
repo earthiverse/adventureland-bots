@@ -2,7 +2,7 @@ import type { GMonster, MonsterName, PingCompensatedCharacter } from 'alclient';
 import { describe, expect, test } from 'bun:test';
 
 import { generateMonsterSetups, type MonsterGeneratorGData } from '@/setups/monsters/generate';
-import { BasicMoveStrategy } from '@/strategies/move/basic';
+import { ImprovedMoveStrategy } from '@/strategies/move/improved';
 import { KiteMoveStrategy } from '@/strategies/move/kite';
 import type { Setup } from '@/types/setup';
 
@@ -75,7 +75,16 @@ describe('generateMonsterSetups', () => {
   test('picks tank setup for tankable bots and kite setup for ranged bots', () => {
     const gData = createMockGData(
       {
-        boar: { attack: 240, charge: 40, damage_type: 'physical', frequency: 0.7, range: 24, speed: 20, xp: 5000 },
+        boar: {
+          attack: 240,
+          charge: 40,
+          damage_type: 'physical',
+          frequency: 0.7,
+          hp: 12_000,
+          range: 24,
+          speed: 20,
+          xp: 5000,
+        },
       },
       {
         winterland: { monsters: [{ type: 'boar' }] },
@@ -94,11 +103,36 @@ describe('generateMonsterSetups', () => {
     expect(matchesSetup(tankSetup, ranger)).toBe(false);
     expect(matchesSetup(kiteSetup, ranger)).toBe(true);
 
-    // Confirm tank uses BasicMoveStrategy and kite uses KiteMoveStrategy
+    // Confirm tank uses ImprovedMoveStrategy and kite uses KiteMoveStrategy
     const tankStrategies = (tankSetup.configs[0]!.strategies as (ctype: 'warrior') => unknown[])('warrior');
     const kiteStrategies = (kiteSetup.configs[0]!.strategies as (ctype: 'ranger') => unknown[])('ranger');
-    expect(tankStrategies.some((strategy) => strategy instanceof BasicMoveStrategy)).toBe(true);
+    expect(tankStrategies.some((strategy) => strategy instanceof ImprovedMoveStrategy)).toBe(true);
     expect(kiteStrategies.some((strategy) => strategy instanceof KiteMoveStrategy)).toBe(true);
+  });
+
+  test('enables auto-spread only for lower-HP monsters', () => {
+    const gData = createMockGData(
+      {
+        bat: { attack: 40, damage_type: 'physical', frequency: 0.5, hp: 9600, range: 35, speed: 24, xp: 1000 },
+        bee: { attack: 16, damage_type: 'physical', frequency: 0.5, hp: 300, range: 20, speed: 12, xp: 100 },
+      },
+      {
+        cave: { monsters: [{ type: 'bat' }] },
+        main: { monsters: [{ type: 'bee' }] },
+      },
+    );
+
+    const setups = generateMonsterSetups(gData);
+    const beeSetup = setups.find((setup) => setup.name === 'bee')!;
+    const batSetup = setups.find((setup) => setup.name === 'bat')!;
+
+    const beeStrategies = (beeSetup.configs[0]!.strategies as (ctype: 'warrior') => unknown[])('warrior');
+    const batStrategies = (batSetup.configs[0]!.strategies as (ctype: 'warrior') => unknown[])('warrior');
+    const beeMove = beeStrategies.find((strategy) => strategy instanceof ImprovedMoveStrategy);
+    const batMove = batStrategies.find((strategy) => strategy instanceof ImprovedMoveStrategy);
+
+    expect(beeMove?.spread).toBe('auto');
+    expect(batMove?.spread).toBe(false);
   });
 
   test('enforces dreturn and reflection guards automatically', () => {
