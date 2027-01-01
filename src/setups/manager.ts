@@ -9,7 +9,7 @@ import {
   type ScoredMatch,
 } from '@/setups/matching';
 import { state } from '@/state/state';
-import type { CharacterConfig, Setups } from '@/types/setup';
+import type { CharacterConfig, Setup, Setups } from '@/types/setup';
 import type { Strategy } from '@/types/strategy';
 
 export interface SetupManagerOptions {
@@ -81,6 +81,9 @@ export class SetupManager {
       if (!bestMatch) break;
 
       for (const { context, config } of bestMatch.slots) {
+        const prevSetup = this.activeAssignments.get(context)?.setup;
+        this.logSetupChange(context.bot.id, prevSetup, bestMatch.setup);
+
         const strategies = this.resolveConfigStrategies(config, context.bot.ctype);
         this.applyConfigStrategies(context, strategies);
         this.activeAssignments.set(context, { config, setup: bestMatch.setup });
@@ -90,6 +93,15 @@ export class SetupManager {
         if (index !== -1) availableContexts.splice(index, 1);
       }
     }
+  }
+
+  protected logSetupChange(botId: string, prevSetup: Setup | undefined, nextSetup: Setup | undefined): void {
+    if (prevSetup === nextSetup) return;
+    if (!prevSetup?.name && !nextSetup?.name) return;
+
+    const fromLabel = prevSetup ? (prevSetup.name ?? 'unnamed') : 'idle';
+    const toLabel = nextSetup ? (nextSetup.name ?? 'unnamed') : 'idle';
+    console.log(`[SetupManager] ${botId}: ${fromLabel} -> ${toLabel}`);
   }
 
   /**
@@ -132,6 +144,11 @@ export class SetupManager {
   }
 
   protected clearConfigStrategies(context: Context): void {
+    const prevSetup = this.activeAssignments.get(context)?.setup;
+    if (prevSetup) {
+      this.logSetupChange(context.bot.id, prevSetup, undefined);
+    }
+
     const prevStrategies = this.activeStrategies.get(context);
     if (prevStrategies) {
       for (const strategy of prevStrategies) {

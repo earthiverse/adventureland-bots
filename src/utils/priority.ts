@@ -3,6 +3,21 @@ import { Constants, type MonsterName, type PingCompensatedCharacter } from 'alcl
 import { botsConfig } from '@/config/bots';
 import { state } from '@/state/state';
 
+/**
+ * Named priority tiers so errands, special monsters, hunts, and defaults
+ * stay ordered clearly across setup files.
+ */
+export const SETUP_PRIORITY = {
+  /** Top fallback default monster score; later defaults step down from this. */
+  defaultMonster: 10,
+  /** Turning in or picking up a monster hunt quest. */
+  monsterHuntErrand: 10_000,
+  /** Walking to an NPC to buy low potions or other replenishables. */
+  restockErrand: 20_000,
+  /** Bonus when a special monster (such as phoenix or jr) is visible nearby. */
+  specialMonster: 1000,
+} as const;
+
 export interface PriorityOptions {
   typeList?: MonsterName[];
   defaultMonsters?: readonly MonsterName[];
@@ -11,8 +26,8 @@ export interface PriorityOptions {
 
 function getDefaultMonsterPriority(types: ReadonlySet<MonsterName>, defaultMonsters: readonly MonsterName[]): number {
   const bestIndex = defaultMonsters.findIndex((monster) => types.has(monster));
-  // Strictly descending score in (0, 10] so fallback defaults stay positive and below hunt priority
-  return bestIndex === -1 ? 0 : 10 / (bestIndex + 1);
+  // Strictly descending score in (0, defaultMonster] so fallback defaults stay positive and below hunt priority
+  return bestIndex === -1 ? 0 : SETUP_PRIORITY.defaultMonster / (bestIndex + 1);
 }
 
 function getHuntPriority(bots: PingCompensatedCharacter[], types: ReadonlySet<MonsterName>): number {
@@ -53,7 +68,7 @@ export function getPriority(bots: PingCompensatedCharacter[], options: PriorityO
     options.typeList.some((t) => Constants.SPECIAL_MONSTERS_SET.has(t)) &&
     bots.some((bot) => bot.getEntities({ typeList: options.typeList }).length > 0)
   ) {
-    priority += 1000;
+    priority += SETUP_PRIORITY.specialMonster;
   }
 
   // Increase priority for active monster hunts in our party on the same server

@@ -58,6 +58,9 @@ export type CharacterConfig<T extends CharacterType = CharacterType> =
   SpecificCharacterConfig<T> | GenericCharacterConfig;
 
 export interface Setup {
+  /** Optional label shown in logs and used to identify a setup. */
+  name?: string;
+
   /**
    * Priority of the setup. Higher priority setups will be applied first.
    * Defaults to 0 if not specified.
